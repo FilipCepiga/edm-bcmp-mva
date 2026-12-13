@@ -1,0 +1,721 @@
+% Sprawozdanie: model kolejkowy systemu EDM (zamknięta sieć BCMP, MVA)
+% Kompilacja: ./build.sh  (generuje dane.tex z mva.py, potem tectonic → sprawozdanie.pdf)
+\documentclass[11pt,a4paper]{article}
+
+% ---------- dane strony tytułowej (do uzupełnienia/zmiany) ----------
+\newcommand{\Autorzy}{Filip Cepiga \\ & Kacper Cieśla \\ & Tomasz Drąg}
+\newcommand{\Przedmiot}{Modele kolejkowe}
+\newcommand{\Kierunek}{Automatyka i Robotyka, studia II stopnia, semestr 2}
+\newcommand{\Data}{grudzień 2026}
+
+\usepackage{fontspec}
+\usepackage[polish]{babel}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18,/pgf/number format/use comma,/pgf/number format/1000 sep={\,}}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{kA}{HTML}{1F5FBF}
+\definecolor{kB}{HTML}{C0392B}
+\definecolor{kC}{HTML}{1E8449}
+\definecolor{kD}{HTML}{D68910}
+\definecolor{nIS}{HTML}{E5E7E9}
+\definecolor{nPS}{HTML}{E3E8FA}
+\definecolor{nFI}{HTML}{FCF3CF}
+
+\input{dane.tex}
+
+\newcommand{\kk}{\mathbf{k}}
+\newcommand{\jr}{\mathbf{1}_r}
+
+\setlength{\emergencystretch}{2.5em}
+\begin{document}
+
+% ================================================================ strona tytułowa
+\begin{titlepage}
+\centering
+\includegraphics[trim=255 75 255 75,clip,height=4cm]{logo_agh.png}\par
+\vspace{0.8cm}
+{\large Akademia Górniczo-Hutnicza im.\ Stanisława Staszica w Krakowie\par}
+\vspace{0.4cm}
+{\Kierunek\par}
+\vspace{2.2cm}
+{\LARGE\bfseries Model kolejkowy systemu\\[4pt] Elektronicznej Dokumentacji Medycznej\par}
+\vspace{0.8cm}
+{\large Zamknięta wieloklasowa sieć BCMP\\ rozwiązana metodą wartości średnich (MVA)\par}
+\vspace{1.2cm}
+{\large Sprawozdanie z projektu\par}
+\vfill
+\begin{tabular}{rl}
+Przedmiot: & \Przedmiot \\
+Autorzy: & \Autorzy \\[4pt]
+Data: & \Data
+\end{tabular}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ================================================================ 1
+\section{Opis systemu}
+
+Elektroniczna Dokumentacja Medyczna (EDM) to szpitalny system wyszukiwania informacji.
+Lekarz przy terminalu wysyła zapytanie, czeka na odpowiedź, analizuje ją (czas namysłu)
+i wysyła kolejne. Rozpatrujemy cztery typowe scenariusze pracy lekarza:
+\begin{itemize}
+  \item \textbf{wyszukanie pacjenta}, np.\ przed wizytą lub przy przyjęciu na oddział,
+  \item \textbf{przegląd historii leczenia}, czyli złożenie dokumentu z wielu rekordów,
+  \item \textbf{sprawdzenie wyników badań laboratoryjnych},
+  \item \textbf{otwarcie badania obrazowego} (RTG, MRI) w formacie DICOM.
+\end{itemize}
+Każde zapytanie przechodzi przez serwer aplikacji i serwer autoryzacji, a następnie
+trafia do odpowiedniej bazy danych lub do archiwum obrazów PACS. Na każdym serwerze
+zapytanie może czekać w kolejce.
+
+Celem projektu jest wyznaczenie obciążenia serwerów, wskazanie wąskiego gardła,
+obliczenie czasu odpowiedzi systemu dla każdej klasy zapytań oraz zbadanie, jak te
+wielkości zmieniają się przy wzroście liczby lekarzy i przyspieszeniu wybranych serwerów.
+
+% ================================================================ 2
+\section{Wymagania i założenia modelu}
+
+\subsection{Wymagania projektowe}
+\begin{itemize}
+  \item zamknięta sieć BCMP ze stałą liczbą zgłoszeń (lekarzy) w każdej klasie,
+  \item co najmniej 4 klasy zgłoszeń, bez zmiany klasy w obrębie sieci,
+  \item co najmniej 6 systemów kolejkowych co najmniej dwóch typów (tu: FIFO, PS, IS),
+  \item różne trasy klas przez sieć,
+  \item wyprowadzenie wzorów i obliczenia metodą wartości średnich (MVA),
+  \item wyniki: obciążenie węzłów (wąskie gardło) i czas przebywania zapytań w systemie.
+\end{itemize}
+
+\subsection{Założenia}
+\begin{enumerate}
+  \item \textbf{Sieć zamknięta.} Liczba lekarzy jest stała: $K_r$ lekarzy klasy $r$ krąży w sieci
+    bez końca. Po otrzymaniu odpowiedzi lekarz wraca do terminala (węzeł W1) i po czasie
+    namysłu wysyła kolejne zapytanie tej samej klasy.
+  \item \textbf{Brak zmiany klasy.} Lekarz przypisany do klasy $r$ zawsze wysyła zapytania tej klasy.
+    Jest to uproszczenie, bo w rzeczywistości lekarz wykonuje zapytania różnych typów.
+    Udział klas w ruchu odpowiada jednak proporcjom $K_r$.
+  \item \textbf{Typy węzłów BCMP.}
+    \begin{itemize}
+      \item W1 jest typu IS (3): każdy lekarz myśli niezależnie, więc nie ma tam kolejki.
+      \item W2 i W6 są typu PS (2): moc procesora lub przepustowość łącza dzielona jest
+        po równo między obecne zapytania, a czasy obsługi mogą zależeć od klasy.
+      \item W3, W4 i W5 są typu FIFO (1): jeden serwer z wykładniczym czasem obsługi,
+        \textbf{jednakowym dla wszystkich klas} odwiedzających węzeł.
+        To warunek konieczny postaci iloczynowej, a program go sprawdza.
+    \end{itemize}
+  \item Archiwum PACS obsługuje tylko klasę K4, a jego czas obsługi (400~ms) wyraźnie
+    różni się od pozostałych węzłów. Modelujemy je jako węzeł PS, co odpowiada
+    dzielonemu łączu, a nie jako FIFO.
+  \item Wszystkie wielkości są średnimi w stanie ustalonym. Czasy podajemy w milisekundach.
+\end{enumerate}
+
+% ================================================================ 3
+\section{Model sieci}
+
+\subsection{Węzły}
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llcl}
+\toprule
+Nr & Węzeł & Typ BCMP & Uzasadnienie \\
+\midrule
+W1 & Lekarze / terminale (czas namysłu) & IS (3) & każdy lekarz myśli niezależnie, brak czekania \\
+W2 & Serwer aplikacji & PS (2) & procesor dzieli moc między wiele żądań \\
+W3 & Serwer autoryzacji & FIFO (1) & krótka, jednakowa obsługa dla wszystkich \\
+W4 & Baza pacjentów & FIFO (1) & zapytania do bazy obsługiwane po kolei \\
+W5 & Baza wyników laboratoryjnych & FIFO (1) & j.w. \\
+W6 & Archiwum PACS (DICOM) & PS (2) & transfer dużych plików, łącze dzielone \\
+\bottomrule
+\end{tabular}
+\caption{Węzły sieci i ich typy.}
+\end{table}
+
+\subsection{Klasy zgłoszeń i trasy}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{llll c}
+\toprule
+Klasa & Zapytanie & Trasa & Liczba węzłów & $K_r$ \\
+\midrule
+\textcolor{kA}{K1} & Wyszukanie pacjenta & W1$\to$W2$\to$W3$\to$W4$\to$W1 & 4 & 10 \\
+\textcolor{kB}{K2} & Historia leczenia & W1$\to$W2$\to$W3$\to$W4$\to$W2$\to$W1 & 4 (5 wizyt) & 6 \\
+\textcolor{kC}{K3} & Wyniki laboratoryjne & W1$\to$W2$\to$W3$\to$W5$\to$W1 & 4 & 8 \\
+\textcolor{kD}{K4} & Obrazy DICOM (RTG/MRI) & W1$\to$W2$\to$W3$\to$W4$\to$W6$\to$W1 & 5 & 4 \\
+\bottomrule
+\end{tabular}
+\caption{Klasy, trasy i liczba lekarzy. Łącznie w sieci krąży \Nlekarzy{} lekarzy.}
+\end{table}
+
+Klasa K2 odwiedza serwer aplikacji dwukrotnie: przed autoryzacją oraz po pobraniu
+rekordów z bazy, gdy składany jest dokument historii leczenia.
+
+\subsection{Schemat sieci}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.9,transform shape,
+  node distance=1.2cm,
+  w/.style={draw,rounded corners=3pt,minimum width=2.2cm,minimum height=1.05cm,align=center,font=\small},
+  a/.style={-{Stealth[length=2.2mm]},thick},
+  lab/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+\node[w,fill=nIS] (w1) at (0,0) {W1 Lekarze\\(IS)};
+\node[w,fill=nPS] (w2) at (3.5,0) {W2 Aplikacja\\(PS)};
+\node[w,fill=nFI] (w3) at (7.0,0) {W3 Autoryzacja\\(FIFO)};
+\node[w,fill=nFI] (w4) at (10.5,1.4) {W4 Pacjenci\\(FIFO)};
+\node[w,fill=nFI] (w5) at (10.5,-1.4) {W5 Laboratorium\\(FIFO)};
+\node[w,fill=nPS] (w6) at (14.0,1.4) {W6 PACS\\(PS)};
+\draw[a] (w1) -- node[lab,above=2pt]{K1--K4} (w2);
+\draw[a] (w2) -- node[lab,above=2pt]{K1--K4} (w3);
+\draw[a] (w3.east) -- node[lab,above left]{K1, K2, K4} (w4.west);
+\draw[a,kC] (w3.east) -- node[lab,below left]{K3} (w5.west);
+\draw[a,kD] (w4) -- node[lab,above=2pt]{K4} (w6);
+\draw[a,kB] (w4.north) to[out=150,in=60] node[lab,above]{K2} (w2.north);
+% powroty do W1
+\draw[dashed,gray] (w2.south) -- ++(0,-2.22);
+\draw[dashed,gray] (w4.south east) to[out=-70,in=90] (12.0,-2.75);
+\draw[dashed,gray] (w5.south) -- ++(0,-0.82);
+\draw[dashed,gray] (w6.south) -- (14.0,-2.75);
+\draw[dashed,gray,-{Stealth[length=2mm]}] (14.0,-2.75) -- (0,-2.75) -- (w1.south);
+\node[font=\scriptsize,gray] at (7.0,-3.05) {powrót do W1: K1 z W4, K2 z W2, K3 z W5, K4 z W6};
+\end{tikzpicture}
+\caption{Zamknięta sieć kolejkowa BCMP systemu EDM.}
+\end{figure}
+
+\subsection{Parametry}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{c cccccc}
+\toprule
+$e_{ir}$ & W1 & W2 & W3 & W4 & W5 & W6 \\
+\midrule
+K1 & 1 & 1 & 1 & 1 & 0 & 0 \\
+K2 & 1 & 2 & 1 & 1 & 0 & 0 \\
+K3 & 1 & 1 & 1 & 0 & 1 & 0 \\
+K4 & 1 & 1 & 1 & 1 & 0 & 1 \\
+\bottomrule
+\end{tabular}
+\hspace{1cm}
+\begin{tabular}{c cccccc}
+\toprule
+$s_{ir}$ [ms] & W1 & W2 & W3 & W4 & W5 & W6 \\
+\midrule
+K1 & 5000 & 20 & 10 & 30 & -- & -- \\
+K2 & 8000 & 40 & 10 & 30 & -- & -- \\
+K3 & 6000 & 25 & 10 & -- & 35 & -- \\
+K4 & 15000 & 30 & 10 & 30 & -- & 400 \\
+\bottomrule
+\end{tabular}
+\caption{Średnia liczba wizyt $e_{ir}$ i średni czas obsługi $s_{ir}=1/\mu_{ir}$.}
+\end{table}
+
+Uzasadnienie przyjętych wartości:
+\begin{itemize}
+  \item \textbf{Czas namysłu 5--15 s (W1).} Przeczytanie listy pacjentów zajmuje kilka sekund,
+    obejrzenie zdjęcia RTG/MRI dłużej (K4: 15 s).
+  \item \textbf{Serwer aplikacji 20--40 ms (W2).} Tu działa logika biznesowa. Klasa K2 trwa najdłużej,
+    bo składa dokument z wielu rekordów.
+  \item \textbf{Autoryzacja 10 ms (W3).} Sprawdzenie tokenu sesji i uprawnień trwa tyle samo dla
+    każdego zapytania, więc warunek FIFO jest spełniony.
+  \item \textbf{Bazy danych 30--35 ms (W4, W5).} Indeksowane zapytanie do relacyjnej bazy szpitala.
+  \item \textbf{PACS 400 ms (W6).} Badanie o rozmiarze ok.\ 20 MB przesyłane łączem ok.\ 400 Mb/s:
+    $20\cdot 8/400 \approx 0{,}4$~s.
+\end{itemize}
+Wartości są przyjęte jako przykładowe i nie pochodzą z pomiarów rzeczywistego szpitala.
+
+Warunek BCMP dla węzłów FIFO jest spełniony. W3 ma $s=10$~ms dla wszystkich klas,
+W4 ma $s=30$~ms dla K1, K2 i K4, a W5 odwiedza tylko K3.
+
+% ================================================================ 4
+\section{Metoda wartości średnich: wyprowadzenie wzorów}
+
+Oznaczenia: $N=6$ węzłów, $R=4$ klasy, $\kk=(k_1,\dots,k_R)$ to wektor populacji,
+a $\kk-\jr$ to ta sama populacja z jednym zgłoszeniem klasy $r$ mniej. Dla węzła $i$ i klasy $r$:
+\begin{itemize}
+  \item $R_{ir}(\kk)$ to średni czas przebywania na jedną wizytę (czekanie i obsługa),
+  \item $K_{ir}(\kk)$ to średnia liczba zgłoszeń klasy $r$ w węźle $i$,
+  \item $\lambda_r(\kk)$ to przepustowość klasy $r$, liczona jako liczba cykli na jednostkę czasu.
+\end{itemize}
+
+W zamkniętej sieci BCMP rozkład stanu ma postać iloczynową. Wartości średnie można
+jednak obliczyć bez stałej normalizacyjnej $G(\mathbf{K})$, rekurencyjnie po populacji.
+Metoda opiera się na trzech zależnościach.
+
+\subsection{Twierdzenie o przybyciu (arrival theorem)}
+W zamkniętej sieci o postaci iloczynowej zgłoszenie klasy $r$, przybywające do węzła $i$,
+widzi rozkład stanu sieci taki, jaki panuje w równowadze w sieci z populacją $\kk-\jr$,
+czyli bez samego przybywającego. W szczególności średnia liczba zgłoszeń, którą zastaje, wynosi
+\[
+  \sum_{s=1}^{R} K_{is}(\kk-\jr).
+\]
+
+\subsection{Czas przebywania w węźle}
+\paragraph{Węzeł FIFO (typ 1, jeden kanał).}
+Przybywające zgłoszenie musi poczekać na obsługę wszystkich zastanych zgłoszeń, a potem
+zostać obsłużone samo. Zastane zgłoszenie, które jest właśnie w obsłudze, ma dzięki braku
+pamięci rozkładu wykładniczego średni pozostały czas obsługi równy $s_i$. Każde zgłoszenie
+w kolejce wnosi również $s_i$, bo w FIFO czas obsługi jest jednakowy dla klas. Stąd
+\[
+  R_{ir}(\kk) = s_{ir} + s_{ir}\sum_{s} K_{is}(\kk-\jr) = s_{ir}\Big[1+\sum_{s} K_{is}(\kk-\jr)\Big].
+\]
+
+\paragraph{Węzeł PS (typ 2).}
+Gdy w węźle jest $n$ zgłoszeń, każde dostaje $1/n$ mocy serwera. Dla sieci o postaci
+iloczynowej średni czas przebywania w węźle PS spełnia tę samą zależność co w FIFO,
+przy czym $s_{ir}$ może tu zależeć od klasy:
+\[
+  R_{ir}(\kk) = s_{ir}\Big[1+\sum_{s} K_{is}(\kk-\jr)\Big].
+\]
+
+\paragraph{Węzeł IS (typ 3).}
+Każde zgłoszenie ma własny kanał obsługi, więc nie czeka:
+\[
+  R_{ir}(\kk) = s_{ir}.
+\]
+
+\subsection{Przepustowość klasy: prawo Little'a dla całego cyklu}
+Każdy z $k_r$ lekarzy klasy $r$ wykonuje cykl (namysł i zapytanie) o średniej długości
+$\sum_i e_{ir}R_{ir}(\kk)$. Z prawa Little'a zastosowanego do całej sieci i klasy $r$,
+w której przebywa stale $k_r$ zgłoszeń, otrzymujemy
+\[
+  \lambda_r(\kk) = \frac{k_r}{\sum_{i=1}^{N} e_{ir}\,R_{ir}(\kk)}.
+\]
+
+\subsection{Liczba zgłoszeń w węźle: prawo Little'a dla węzła}
+Strumień zgłoszeń klasy $r$ do węzła $i$ ma intensywność $\lambda_r e_{ir}$, a każde przebywa
+tam średnio $R_{ir}$, więc
+\[
+  K_{ir}(\kk) = \lambda_r(\kk)\, e_{ir}\, R_{ir}(\kk).
+\]
+
+\subsection{Algorytm}
+\begin{enumerate}
+  \item Warunek początkowy: $K_{ir}(\mathbf{0}) = 0$ dla wszystkich $i, r$.
+  \item Dla kolejnych wektorów $\kk$ od $\mathbf 0$ do $\mathbf{K}=(10,6,8,4)$, w takiej kolejności,
+    aby każdy $\kk-\jr$ był już policzony, oraz dla każdej klasy $r$ z $k_r>0$:
+    \begin{enumerate}
+      \item oblicz $R_{ir}(\kk)$ ze wzorów dla FIFO, PS i IS,
+      \item oblicz $\lambda_r(\kk)$,
+      \item oblicz $K_{ir}(\kk)$.
+    \end{enumerate}
+  \item Dla $\kk=\mathbf{K}$ wyznacz wielkości wynikowe:
+  \[
+    \rho_i=\sum_r \lambda_r e_{ir}s_{ir},\qquad
+    T_r=\sum_{i\ne 1} e_{ir}R_{ir},\qquad
+    K_i=\sum_r K_{ir},
+  \]
+  gdzie $\rho_i$ to obciążenie węzła, a $T_r$ to czas odpowiedzi systemu dla klasy $r$,
+  czyli czas przebywania w sieci bez czasu namysłu w W1.
+\end{enumerate}
+Kontrola poprawności: $\sum_i K_{ir}(\kk)=k_r$, bo wszystkie zgłoszenia klasy $r$ muszą gdzieś być.
+Wąskim gardłem jest węzeł o największym $\rho_i$, pomijając W1 (dla IS wielkość $\rho_1$ oznacza
+średnią liczbę myślących lekarzy, a nie obciążenie serwera).
+
+Liczba wektorów populacji wynosi $11\cdot 7\cdot 9\cdot 5=\Nstanow$, więc obliczenia wymagają programu.
+
+\subsection{Przybliżenie Schweitzera--Barda}
+Dla dużych populacji, np.\ w eksperymencie z 10-krotnym zwiększeniem liczby lekarzy,
+dokładna rekurencja ma zbyt wiele stanów. Stosujemy wtedy przybliżenie
+\[
+  K_{is}(\kk-\jr) \approx K_{is}(\kk)\,\frac{k_s-\delta_{rs}}{k_s},
+\]
+które zamienia rekurencję w układ równań dla jednego wektora $\kk$, rozwiązywany iteracyjnie
+do zbieżności. Dokładność tego przybliżenia sprawdzono w rozdz.~\ref{sec:weryfikacja}.
+
+% ================================================================ 5
+\section{Implementacja}
+
+Obliczenia realizuje program \texttt{mva.py} napisany w Pythonie, korzystający wyłącznie
+z biblioteki standardowej.
+\begin{itemize}
+  \item \textbf{Opis sieci.} Klasa \texttt{Network} przechowuje typy węzłów, macierze $e_{ir}$ i $s_{ir}$,
+    liczności $K_r$ i trasy. Metoda \texttt{check\_bcmp} sprawdza warunek jednakowego czasu obsługi
+    w węzłach FIFO, a zgodność tras z macierzą wizyt jest sprawdzana przy budowie modelu.
+  \item \textbf{Dokładne MVA} (\texttt{mva\_exact}). Wektory $\kk$ są numerowane w systemie mieszanym
+    (pozycyjnym o podstawach $K_r+1$), więc indeks wektora $\kk-\jr$ wynosi
+    $\mathrm{idx}-\mathrm{stride}_r$ i jest zawsze mniejszy od bieżącego. Wystarcza więc jedna
+    pętla po rosnącym indeksie. Dla każdego stanu pamiętana jest tylko suma $\sum_s K_{is}(\kk)$,
+    bo tylko jej wymaga wzór na $R_{ir}$.
+  \item \textbf{Przybliżone MVA} (\texttt{mva\_schweitzer}): iteracja punktu stałego z tolerancją $10^{-10}$.
+  \item \textbf{Eksperymenty i zapis wyników} do \texttt{results/}: \texttt{wyniki.txt}, \texttt{wyniki.json}
+    oraz \texttt{mva\_iteracje.csv} z wynikami dla wszystkich wektorów $\kk$.
+  \item \textbf{Testy} (\texttt{test\_mva.py}): zgodność z przykładem z materiałów do ćwiczenia,
+    zachowanie populacji, przypadek jednego lekarza, ograniczenie $\rho_i<1$, dokładność
+    przybliżenia Schweitzera i wykrywanie naruszenia warunku FIFO.
+\end{itemize}
+
+Uzupełnieniem jest interaktywna strona \texttt{web/index.html}. Zawiera symulację
+zdarzeń dyskretnych sieci na tych samych parametrach, wykresy, obliczenia MVA krok po kroku
+oraz możliwość zmiany parametrów.
+
+% ================================================================ 6
+\section{Obliczenia MVA krok po kroku}
+
+\subsection{Przykład jednego kroku: \texorpdfstring{$\kk=(1,1,0,0)$}{k=(1,1,0,0)}}
+Potrzebne są wyniki dla $\kk-\mathbf 1_1=(0,1,0,0)$ i $\kk-\mathbf 1_2=(1,0,0,0)$.
+Ich sumaryczne liczby zgłoszeń $Q_i=\sum_s K_{is}$ w węzłach W2, W3, W4 wynoszą:
+\[
+  Q(0,1,0,0) = (\QaW;\ \QaC;\ \QaD),\qquad Q(1,0,0,0) = (\QbW;\ \QbC;\ \QbD).
+\]
+Dla klasy K1 (zastaje stan $(0,1,0,0)$):
+\begin{align*}
+  R_{2,1} &= 20\,(1+\QaW) = \RaW~\text{ms},\\
+  R_{3,1} &= 10\,(1+\QaC) = \RaC~\text{ms},\\
+  R_{4,1} &= 30\,(1+\QaD) = \RaD~\text{ms},
+\end{align*}
+\[
+  \lambda_1 = \frac{1}{5000+\RaW+\RaC+\RaD} = \frac{1}{\Cykla~\text{ms}} = \Lama~\text{s}^{-1}.
+\]
+Dla klasy K2 (zastaje stan $(1,0,0,0)$, dwie wizyty w W2):
+\begin{align*}
+  R_{2,2} &= 40\,(1+\QbW) = \RbW~\text{ms},\\
+  R_{3,2} &= 10\,(1+\QbC) = \RbC~\text{ms},\\
+  R_{4,2} &= 30\,(1+\QbD) = \RbD~\text{ms},
+\end{align*}
+\[
+  \lambda_2 = \frac{1}{8000+2\cdot\RbW+\RbC+\RbD} = \frac{1}{\Cyklb~\text{ms}} = \Lamb~\text{s}^{-1}.
+\]
+Następnie $K_{ir}=\lambda_r e_{ir}R_{ir}$. Kontrola: $\sum_i K_{i1} = \SumaKa$.
+
+\subsection{Iteracje dla jednej klasy: \texorpdfstring{$\kk=(n,0,0,0)$}{k=(n,0,0,0)}}
+Tabela~\ref{tab:jedna} pokazuje iteracje dla samej klasy K1, gdy liczba lekarzy rośnie
+od 1 do 10. Odpowiada to schematowi obliczeń z instrukcji do ćwiczenia.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{c ccc ccc cc}
+\toprule
+ & \multicolumn{3}{c}{$R_{i1}$ [ms]} & \multicolumn{3}{c}{$K_{i1}$} & $\lambda_1$ & $T_1$ \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+$n$ & W2 & W3 & W4 & W2 & W3 & W4 & [1/s] & [ms] \\
+\midrule
+\TabJednaKlasa
+\bottomrule
+\end{tabular}
+\caption{Iteracje MVA dla $\kk=(n,0,0,0)$, $n=1,\dots,10$.}
+\label{tab:jedna}
+\end{table}
+
+\subsection{Iteracje na drodze do \texorpdfstring{$\mathbf K$}{K}}
+Pełna rekurencja obejmuje \Nstanow{} wektorów. Wyniki dla wszystkich zapisano
+w pliku \nolinkurl{results/mva_iteracje.csv}. Tabela~\ref{tab:sciezka} pokazuje wybrane wektory na drodze
+od małej populacji do $\mathbf K=(10,6,8,4)$.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{l cccc ccccc}
+\toprule
+ & \multicolumn{4}{c}{$\lambda_r$ [1/s]} & \multicolumn{5}{c}{$K_i$} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-10}
+$\kk$ & K1 & K2 & K3 & K4 & W2 & W3 & W4 & W5 & W6 \\
+\midrule
+\TabSciezka
+\bottomrule
+\end{tabular}
+\caption{Wybrane iteracje MVA: $\kk_t=\mathrm{round}(t\,\mathbf K/10)$, $t=1,\dots,10$.}
+\label{tab:sciezka}
+\end{table}
+
+% ================================================================ 7
+\section{Weryfikacja}\label{sec:weryfikacja}
+
+\subsection{Przykład z materiałów do ćwiczenia}
+Ten sam program uruchomiono na sieci z przykładu prowadzącego: trzy systemy FIFO (1 min),
+IS (2 min) i FIFO (0,5 min) oraz dwie klasy o licznościach $(1,2)$. Wyniki zgadzają się
+z opublikowanymi do czwartego miejsca po przecinku (tab.~\ref{tab:przyklad}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{ccccc}
+\toprule
+$\kk$ & wielkość & przykład & \texttt{mva.py} \\
+\midrule
+\TabPrzyklad
+\bottomrule
+\end{tabular}
+\caption{Porównanie z przykładem z materiałów (PrzykładBCMP\_zadanie\_MVA).}
+\label{tab:przyklad}
+\end{table}
+
+\subsection{Jeden lekarz: brak kolejek}
+Gdy w sieci jest jedno zgłoszenie, nigdzie nie czeka, więc czas odpowiedzi musi być równy
+sumie wymagań $\sum_{i\ne1} e_{ir}s_{ir}$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{ccc}
+\toprule
+Klasa & $T_r$ z MVA [ms] & $\sum_{i\ne1} e_{ir}s_{ir}$ [ms] \\
+\midrule
+\TabJeden
+\bottomrule
+\end{tabular}
+\caption{Weryfikacja dla populacji z jednym lekarzem.}
+\end{table}
+
+\subsection{Zachowanie populacji}
+Dla $\mathbf K=(10,6,8,4)$ suma $\sum_i K_{ir}$ jest równa $k_r$ z dokładnością do $10^{-9}$
+dla każdej klasy (tab.~\ref{tab:kir}, ostatnia kolumna).
+
+\subsection{Przybliżenie Schweitzera a MVA dokładne}
+Tabela~\ref{tab:sch} porównuje czasy odpowiedzi z obu metod dla populacji, dla których
+dokładne MVA jest jeszcze wykonalne. Błąd względny rośnie z populacją, ale nie przekracza 2\,\%.
+Uzasadnia to użycie przybliżenia dla $m>4$ w eksperymencie z rozdz.~\ref{sec:eksp}.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{cl cccc c}
+\toprule
+$m$ & $\mathbf K$ & $T_1$ & $T_2$ & $T_3$ & $T_4$ & maks.\ błąd [\%] \\
+\midrule
+\TabSchweitzer
+\bottomrule
+\end{tabular}
+\caption{Czasy odpowiedzi [ms]: dokładne MVA / Schweitzer.}
+\label{tab:sch}
+\end{table}
+
+% ================================================================ 8
+\section{Wyniki dla \texorpdfstring{$\mathbf K=(10,6,8,4)$}{K=(10,6,8,4)}}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{llcc}
+\toprule
+Węzeł & Typ & $\rho_i$ & $K_i$ \\
+\midrule
+\TabWezly
+\bottomrule
+\end{tabular}
+\caption{Obciążenie i średnia liczba zgłoszeń w węzłach. Dla W1 (IS) $K_1$ to średnia liczba myślących lekarzy.}
+\label{tab:wezly}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Klasa & $\lambda_r$ [1/s] & $T_r$ [ms] & $\sum_{i\ne1} e_{ir}s_{ir}$ [ms] & $\sum_i K_{ir}$ \\
+\midrule
+\TabKlasy
+\bottomrule
+\end{tabular}
+\caption{Przepustowość i czas odpowiedzi klas.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{c cccccc}
+\toprule
+$R_{ir}$ [ms] & W1 & W2 & W3 & W4 & W5 & W6 \\
+\midrule
+\TabR
+\bottomrule
+\end{tabular}
+\caption{Średni czas przebywania na jedną wizytę.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{c cccccc c}
+\toprule
+$K_{ir}$ & W1 & W2 & W3 & W4 & W5 & W6 & $\sum_i$ \\
+\midrule
+\TabKir
+\bottomrule
+\end{tabular}
+\caption{Średnia liczba zgłoszeń klasy $r$ w węźle $i$.}
+\label{tab:kir}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar,width=0.62\textwidth,height=5.2cm,bar width=16pt,
+  symbolic x coords={W2,W3,W4,W5,W6},xtick=data,ymin=0,ymax=17,ylabel={$\rho_i$ [\%]},
+  nodes near coords,nodes near coords style={font=\scriptsize},
+  every axis plot/.append style={fill=nPS,draw=black!60}]
+\addplot[fill=nPS,draw=black!60] coordinates {(W2,13.91)(W3,4.29)(W4,8.91)(W5,4.61)(W6,10.32)};
+\end{axis}
+\end{tikzpicture}
+\caption{Obciążenie serwerów dla $\mathbf K=(10,6,8,4)$.}
+\end{figure}
+
+\paragraph{Interpretacja.}
+\begin{itemize}
+  \item Wąskim gardłem jest \textbf{\WaskieGardlo} ($\rho=\RhoMax$): obsługuje wszystkie klasy,
+    a K2 dwukrotnie. Kolejne są PACS (\RhoF\,\%) i baza pacjentów (\RhoD\,\%).
+  \item Najmniej obciążony jest \textbf{serwer autoryzacji W3} (\RhoC\,\%), a nie baza laboratoryjna
+    W5 (\RhoE\,\%), jak przewidywał szkic projektu. W3 obsługuje wszystkie klasy, ale tylko 10~ms
+    na zapytanie, a W5 obsługuje wyłącznie K3, za to 35~ms.
+  \item Czasy odpowiedzi wynoszą: K1 \TA~ms, K3 \TC~ms, K2 \TB~ms, K4 \TD~ms. Kolejki wydłużają je
+    tylko o \NarzutC--\NarzutB\,\% względem czystych wymagań (\DA, \DC, \DB, \DD~ms),
+    więc przy obecnej liczbie lekarzy system ma duży zapas.
+  \item W klasie K4 aż \PacsCzas~ms z \TD~ms (\PacsUdzial\,\%) to czas w archiwum PACS.
+\end{itemize}
+
+% ================================================================ 9
+\section{Eksperymenty}\label{sec:eksp}
+
+\subsection{Wzrost liczby lekarzy}
+Wszystkie liczności $K_r$ mnożymy przez $m$. Dla $m\le 4$ użyto dokładnego MVA,
+a dla $m>4$ przybliżenia Schweitzera (oznaczone $^{*}$).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{cc ccc cccc}
+\toprule
+ & & \multicolumn{3}{c}{$\rho_i$} & \multicolumn{4}{c}{$T_r$ [ms]} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-9}
+$m$ & lekarzy & W2 & W4 & W6 & K1 & K2 & K3 & K4 \\
+\midrule
+\TabPopulacja
+\bottomrule
+\end{tabular}
+\caption{Obciążenie i czasy odpowiedzi przy $m$-krotnym zwiększeniu liczby lekarzy.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth,height=6cm,xlabel={mnożnik $m$},ylabel={$\rho_i$},
+  ymin=0,ymax=1.05,legend pos=north west,legend style={font=\scriptsize},grid=major,grid style={gray!20}]
+\addplot[thick,mark=*,mark size=1.2pt,black] coordinates {\PlotRhoA}; \addlegendentry{W2}
+\addplot[thick,mark=*,mark size=1.2pt,kD] coordinates {\PlotRhoF}; \addlegendentry{W6}
+\addplot[thick,mark=*,mark size=1.2pt,kA] coordinates {\PlotRhoD}; \addlegendentry{W4}
+\addplot[thick,mark=*,mark size=1.2pt,kC] coordinates {\PlotRhoE}; \addlegendentry{W5}
+\addplot[thick,mark=*,mark size=1.2pt,gray] coordinates {\PlotRhoC}; \addlegendentry{W3}
+\draw[dashed,gray] (axis cs:4,0) -- (axis cs:4,1.05);
+\end{axis}
+\end{tikzpicture}
+\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth,height=6cm,xlabel={mnożnik $m$},ylabel={$T_r$ [ms]},
+  ymode=log,legend pos=north west,legend style={font=\scriptsize},grid=major,grid style={gray!20},
+  log basis y=10,yticklabel style={/pgf/number format/fixed}]
+\addplot[thick,mark=*,mark size=1.2pt,kA] coordinates {\PlotTA}; \addlegendentry{K1}
+\addplot[thick,mark=*,mark size=1.2pt,kB] coordinates {\PlotTB}; \addlegendentry{K2}
+\addplot[thick,mark=*,mark size=1.2pt,kC] coordinates {\PlotTC}; \addlegendentry{K3}
+\addplot[thick,mark=*,mark size=1.2pt,kD] coordinates {\PlotTD}; \addlegendentry{K4}
+\draw[dashed,gray] (axis cs:4,40) -- (axis cs:4,8000);
+\end{axis}
+\end{tikzpicture}
+\caption{Obciążenie węzłów (z lewej) i czasy odpowiedzi w skali logarytmicznej (z prawej) w funkcji
+mnożnika liczby lekarzy. Na prawo od linii przerywanej wyniki pochodzą z przybliżenia Schweitzera.}
+\end{figure}
+
+Przy $m=4$ (\NMcztery{} lekarzy) obciążenie W2 wynosi \RhoMcztery\,\%, a $T_2$ rośnie do \TbMcztery~ms.
+Przy $m=7$ (\NMsiedem{} lekarzy) W2 osiąga \RhoMsiedem\,\% i czasy gwałtownie rosną.
+Najszybciej rośnie czas klasy K2 (\TbMsiedem~ms), bo odwiedza W2 dwukrotnie.
+Pozostałe węzły są wtedy daleko od nasycenia, więc to serwer aplikacji ogranicza skalowanie systemu.
+
+\subsection{Przyspieszenie archiwum PACS i serwera aplikacji}
+Czasy obsługi w W6 lub W2 dzielimy przez współczynnik przyspieszenia $f$
+($f=0{,}5$ oznacza serwer dwa razy wolniejszy). Obliczenia wykonano dokładnym MVA
+dla populacji bazowej ($m=1$) i trzykrotnie większej ($m=3$).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth,height=6cm,xlabel={przyspieszenie PACS $f$},ylabel={$T_r$ [ms]},
+  ymin=0,legend pos=north east,legend style={font=\scriptsize},grid=major,grid style={gray!20},
+  title={\small PACS (W6), $m=1$}]
+\addplot[thick,mark=*,mark size=1.2pt,kA] coordinates {\PlotPjA}; \addlegendentry{K1}
+\addplot[thick,mark=*,mark size=1.2pt,kB] coordinates {\PlotPjB}; \addlegendentry{K2}
+\addplot[thick,mark=*,mark size=1.2pt,kC] coordinates {\PlotPjC}; \addlegendentry{K3}
+\addplot[thick,mark=*,mark size=1.2pt,kD] coordinates {\PlotPjD}; \addlegendentry{K4}
+\end{axis}
+\end{tikzpicture}
+\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth,height=6cm,xlabel={przyspieszenie W2 $f$},ylabel={$T_r$ [ms]},
+  ymin=0,legend pos=north east,legend style={font=\scriptsize},grid=major,grid style={gray!20},
+  title={\small Serwer aplikacji (W2), $m=3$}]
+\addplot[thick,mark=*,mark size=1.2pt,kA] coordinates {\PlotWtA}; \addlegendentry{K1}
+\addplot[thick,mark=*,mark size=1.2pt,kB] coordinates {\PlotWtB}; \addlegendentry{K2}
+\addplot[thick,mark=*,mark size=1.2pt,kC] coordinates {\PlotWtC}; \addlegendentry{K3}
+\addplot[thick,mark=*,mark size=1.2pt,kD] coordinates {\PlotWtD}; \addlegendentry{K4}
+\end{axis}
+\end{tikzpicture}
+\caption{Czasy odpowiedzi klas w funkcji przyspieszenia PACS (z lewej, populacja bazowa)
+i serwera aplikacji (z prawej, populacja trzykrotnie większa).}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{cc cccc c}
+\toprule
+$m$ & $f$ & $T_1$ & $T_2$ & $T_3$ & $T_4$ & $\max_{i\ne1}\rho_i$ \\
+\midrule
+\multicolumn{7}{l}{\emph{Przyspieszenie archiwum PACS (W6)}} \\
+\TabSpeedP
+\midrule
+\multicolumn{7}{l}{\emph{Przyspieszenie serwera aplikacji (W2)}} \\
+\TabSpeedW
+\bottomrule
+\end{tabular}
+\caption{Czasy odpowiedzi [ms] i największe obciążenie przy zmianie szybkości W6 i W2.}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Dwa razy szybszy PACS} skraca $T_4$ z \TD{} do \TPacsDwa~ms, ale praktycznie
+    nie zmienia czasów pozostałych klas, bo tylko K4 korzysta z PACS.
+  \item \textbf{Dwa razy szybszy serwer aplikacji} skraca czasy wszystkich klas, np.\ $T_2$ z \TB{}
+    do \TWDwa~ms i $T_1$ z \TA{} do \TWDwaK~ms. Przesuwa też granicę nasycenia przy wzroście
+    liczby lekarzy.
+\end{itemize}
+
+% ================================================================ 10
+\section{Wnioski}
+
+\begin{enumerate}
+  \item Model EDM spełnia wymagania projektu: 6 węzłów trzech typów (IS, PS, FIFO),
+    4 klasy o stałej liczności bez zmiany klasy, różne trasy (4--5 węzłów, podwójna wizyta K2 w W2).
+    Warunek BCMP dla węzłów FIFO jest spełniony i sprawdzany przez program.
+  \item Implementację zweryfikowano na trzy sposoby: przykładem z materiałów do ćwiczenia
+    (zgodność do 4 miejsc po przecinku), przypadkiem jednego lekarza ($T_r=\sum e_{ir}s_{ir}$)
+    oraz kontrolą $\sum_i K_{ir}=k_r$.
+  \item \textbf{Wąskim gardłem jest serwer aplikacji W2} ($\rho=\RhoMax$), co potwierdza przewidywanie
+    ze szkicu. Najmniej obciążony jest jednak serwer autoryzacji W3 (\RhoC\,\%), a nie baza
+    laboratoryjna (\RhoE\,\%), jak zakładano.
+  \item Najdłuższy czas odpowiedzi ma klasa K4 (\TD~ms, w~\PacsUdzial\,\% czas w PACS), a najkrótszy K1 (\TA~ms).
+    Przy obecnej liczbie lekarzy kolejki wydłużają czasy tylko o 8--13\,\%.
+  \item System skaluje się do ok.\ 4-krotnie większej liczby lekarzy przy umiarkowanym wzroście czasów.
+    Powyżej ok.\ 6--7-krotności serwer aplikacji nasyca się, a czasy rosną gwałtownie,
+    najszybciej dla K2.
+  \item \textbf{Rekomendacje rozbudowy.} Pierwszą inwestycją powinno być przyspieszenie lub
+    zwielokrotnienie serwera aplikacji, bo skraca czasy wszystkich klas i przesuwa granicę
+    nasycenia. Przyspieszenie PACS warto rozważyć, gdy celem jest szybsze otwieranie badań
+    obrazowych: skraca czas K4 o ok.\ 44\,\%, nie wpływając na inne klasy.
+\end{enumerate}
+
+\paragraph{Ograniczenia modelu.} Parametry są przykładowe, a nie zmierzone. Brak zmiany klasy
+upraszcza zachowanie lekarza. Węzły FIFO wymagają wykładniczego i jednakowego dla klas czasu
+obsługi. Wyniki są średnimi w stanie ustalonym i nie opisują chwilowych przeciążeń,
+np.\ porannego obchodu.
+
+\appendix
+\section{Pliki projektu i uruchomienie}
+\begin{tabular}{ll}
+\texttt{mva.py} & model, MVA dokładne i przybliżone, eksperymenty \\
+\texttt{test\_mva.py} & testy jednostkowe (\texttt{python3 -m unittest test\_mva}) \\
+\texttt{results/} & wyniki: \texttt{wyniki.txt}, \texttt{wyniki.json}, \texttt{mva\_iteracje.csv} \\
+\texttt{web/index.html} & interaktywna wizualizacja i symulacja sieci \\
+\texttt{raport/} & to sprawozdanie (\texttt{./build.sh}: dane z \texttt{mva.py} i kompilacja PDF) \\
+\end{tabular}
+
+\end{document}
