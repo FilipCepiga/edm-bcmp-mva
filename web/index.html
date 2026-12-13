@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sieć BCMP systemu EDM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: clinical, exact, calm — a technical report for the queueing-theory course
+   IDEA a bedside patient monitor: the network is the "patient", each request class is a vital-sign trace
+   PICTURE live discrete-event playback of the closed BCMP network on a dark monitor, lanes per class, queues at servers
+   COLOUR white report paper; monitor black-green #0a1014; class traces cyan / pink / green / amber like vital signs
+   TYPE Barlow Semi Condensed (monitor readouts, headings) + Inter (text)
+   LAYOUT modest title + spec figures, then the monitor full width (canvas | readouts), controls strip, report sections below; phone: canvas scrolls sideways, readouts 2x2 */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0c1216);--ink:light-dark(#0f171c,#e4ecf0);--mut:light-dark(#57656d,#93a3ab);
+--rule:light-dark(#e2e7ea,#22303a);--pan:light-dark(#f3f6f7,#121b21);--trk:light-dark(#e6ebee,#1c2830);
+--k1:light-dark(#087db6,#35d0ff);--k2:light-dark(#c42f66,#ff6b9a);--k3:light-dark(#1b8a45,#49e07a);--k4:light-dark(#a87300,#ffc03a);
+--hi:light-dark(#0f171c,#f2f6f8);--lo:light-dark(#a9b5bc,#43535c);
+--n2:light-dark(#2f4250,#9dbdd0);--n3:light-dark(#a3b3bc,#4a5c66);--n4:light-dark(#5f7d8f,#6d8ea1);--n5:light-dark(#c9d3d8,#33434c);--n6:light-dark(#152733,#d3e1e8);
+--t2:light-dark(#fff,#0c1216);--t3:light-dark(#0f171c,#fff);--t4:light-dark(#fff,#0c1216);--t5:light-dark(#0f171c,#fff);--t6:light-dark(#fff,#0c1216)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.disp{font-family:"Barlow Semi Condensed",Inter,sans-serif;letter-spacing:-.01em}
+h1{font-size:clamp(32px,4.4vw,46px);line-height:1.05;margin:0 0 10px;text-wrap:balance;font-weight:700}
+h2{font-size:30px;line-height:1.1;margin:0 0 6px;font-weight:700;text-wrap:balance}
+h3{font-size:20px;margin:0 0 8px;font-weight:600}
+p{margin:0 0 12px;max-width:72ch}
+.band{padding:clamp(24px,3.4vw,48px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.mut{color:var(--mut)}
+.small{font-size:14px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:end;padding-bottom:20px}
+.lead{font-size:18px;max-width:64ch;margin:0}
+.spec{display:grid;grid-template-columns:repeat(4,auto);gap:4px 26px}
+.spec div{font-size:14px;color:var(--mut)}
+.spec b{display:block;font:600 30px/1.1 "Barlow Semi Condensed",sans-serif;color:var(--ink)}
+/* monitor */
+.mon{background:#0a1014;color:#d6e2e8;border-radius:16px;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:14px;box-shadow:0 0 0 1px #1e2a31 inset}
+.mbar{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:14px;color:#8fa3ad;padding:0 4px}
+.mbar .clk{font:600 22px/1 "Barlow Semi Condensed",sans-serif;color:#e8f1f5;font-variant-numeric:tabular-nums}
+.mbar .st{padding:3px 10px;border-radius:99px;background:#15222a;color:#b9cbd3}
+.mbar .st.on{background:#123326;color:#79f0a5}
+.cv{overflow-x:auto;border-radius:10px;background:#0c1418}
+.cv canvas{display:block}
+.ros{display:grid;gap:8px;align-content:start}
+.ro{background:#0f191e;border-radius:10px;padding:10px 12px 10px 14px;border-left:4px solid var(--c);cursor:pointer;text-align:left;color:inherit;font:inherit;width:100%}
+.ro[aria-pressed=true]{background:#16252c;box-shadow:0 0 0 1px var(--c) inset}
+.ro:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.ro .rh{font-size:13px;color:#9fb2bb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ro .rh b{color:var(--c);font-weight:600;margin-right:4px}
+.ro .big{font:600 34px/1.05 "Barlow Semi Condensed",sans-serif;color:var(--c);font-variant-numeric:tabular-nums}
+.ro .big small{font-size:16px;color:#9fb2bb;font-weight:500}
+.ro .sub{font-size:13px;color:#a6b7bf;font-variant-numeric:tabular-nums}
+/* controls */
+.ctl{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));gap:18px 26px;margin-top:16px;padding:18px 20px;background:var(--pan);border-radius:14px}
+.ctl .g{display:grid;gap:8px;align-content:start}
+.ctl label,.lbl{font-size:14px;color:var(--mut)}
+.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stp{display:flex;align-items:center;gap:6px;font-size:14px}
+.stp span{flex:none}.stp i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.stp output{min-width:2ch;text-align:center;font:600 18px "Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:9px;min-height:40px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--mut)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--k1);outline-offset:2px}
+.stp button{min-width:36px;padding:0;min-height:36px}
+.pre{display:flex;flex-wrap:wrap;gap:8px}
+.pre button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--ink);height:28px}
+.rv{display:flex;justify-content:space-between;font-size:14px}
+.rv b{font-variant-numeric:tabular-nums}
+input[type=number]{font:inherit;font-size:16px;width:6.2em;padding:6px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);text-align:right}
+/* nav */
+nav.sec{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--rule)}
+nav.sec .wrap{display:flex;gap:4px 22px;overflow-x:auto;padding:12px max(4vw,16px);font-size:15px}
+nav.sec a{color:var(--ink);text-decoration:none;white-space:nowrap;flex:none}
+nav.sec a:hover{text-decoration:underline}
+section.band{border-bottom:1px solid var(--rule)}
+.hd{display:grid;gap:4px;margin-bottom:22px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 40px}
+.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 34px}
+/* bars */
+.bars{display:grid;gap:7px}
+.br{display:grid;grid-template-columns:8.2em minmax(0,1fr) 5.2em;gap:10px;align-items:center;font-size:14px}
+.br .tr{height:22px;background:var(--trk);border-radius:4px;display:flex;overflow:hidden}
+.br .tr span{height:100%;display:block;font-size:12px;line-height:22px;color:#fff;padding-left:5px;white-space:nowrap;overflow:hidden}
+.br .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.br.hot .v{font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mut);margin-top:10px}
+.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+/* tables */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mut);font-size:13px}
+th:first-child,td:first-child{text-align:left}
+td.l,th.l{text-align:left;white-space:normal}
+tbody tr:last-child td{border-bottom:0}
+td .f{display:block;color:var(--mut);font-size:12px}
+.ok{color:var(--k3);font-weight:600}
+.cdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+/* charts */
+.fig{position:relative;min-height:300px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font:13px Inter,sans-serif;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .ax{stroke:var(--rule)}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mut);margin-top:6px}
+.math{background:var(--pan);border-radius:12px;padding:14px 18px;margin:10px 0 14px;overflow-x:auto;font-size:18px}
+.math p{font-size:14px;color:var(--mut);margin:6px 0 0}
+math{font-size:1.05em}
+ul,ol{padding-left:22px;margin:0 0 12px;max-width:72ch}
+li{margin-bottom:4px}
+.note{border-left:3px solid var(--k4);padding:6px 0 6px 14px;margin:10px 0;font-size:15px}
+footer{padding:28px max(4vw,16px);font-size:14px;color:var(--mut)}
+@media(max-width:1000px){.mon{grid-template-columns:minmax(0,1fr)}.ros{grid-template-columns:repeat(4,minmax(0,1fr))}.ctl{grid-template-columns:repeat(2,minmax(0,1fr))}.cols3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.top{grid-template-columns:minmax(0,1fr)}.ros{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:minmax(0,1fr)}.spec{grid-template-columns:repeat(2,auto)}}
+@media(max-width:600px){.ctl{grid-template-columns:minmax(0,1fr)}.ro .big{font-size:28px}.br{grid-template-columns:6.4em minmax(0,1fr) 4.6em}table{font-size:13px}th,td{padding:6px 6px}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+ <div class="wrap top">
+  <div>
+   <h1>System EDM jako zamknięta sieć BCMP</h1>
+   <p class="lead" id="finding">Liczę model…</p>
+  </div>
+  <div class="spec" aria-label="Rozmiar modelu">
+   <div><b>6</b>węzłów</div><div><b>4</b>klasy</div><div><b id="sp-n">28</b>lekarzy</div><div><b id="sp-s">3465</b><span id="sp-m">wektorów MVA</span></div>
+  </div>
+ </div>
+</header>
+
+<div class="band" style="padding-top:8px">
+ <div class="wrap">
+  <div class="mon" id="mon">
+   <div class="mbar">
+    <span class="clk" id="clk">00:00:00,0</span><span>czas modelu</span>
+    <span class="st" id="mst">namysł lekarzy</span>
+    <span id="mdone" style="margin-left:auto">ukończone zapytania: 0</span>
+   </div>
+   <div class="cv" id="cv"><canvas id="cvs" role="img" aria-label="Sieć kolejkowa EDM: lekarze W1 wysyłają zapytania przez serwer aplikacji W2 i autoryzację W3 do baz W4, W5 i archiwum PACS W6; kropki to zapytania czterech klas"></canvas></div>
+   <div class="ros" id="ros"></div>
+  </div>
+  <div class="ctl">
+   <div class="g"><span class="lbl">Liczba lekarzy w klasie K<sub>r</sub></span><div class="steps" id="steps"></div></div>
+   <div class="g">
+    <div class="rv"><label for="f2">Szybkość serwera aplikacji W2</label><b id="f2v">×1</b></div>
+    <input type="range" id="f2" min="0.5" max="4" step="0.25" value="1">
+    <div class="rv"><label for="f6">Szybkość archiwum PACS W6</label><b id="f6v">×1</b></div>
+    <input type="range" id="f6" min="0.5" max="4" step="0.25" value="1">
+   </div>
+   <div class="g"><span class="lbl">Scenariusze</span><div class="pre" id="pre"></div></div>
+   <div class="g">
+    <div class="rv"><label for="tempo">Tempo animacji podczas obsługi</label><b id="tv"></b></div>
+    <input type="range" id="tempo" min="0" max="5" step="1" value="2">
+    <div class="pre"><button id="play">Pauza</button><button id="rst">Od nowa</button></div>
+   </div>
+  </div>
+  <p class="small mut" style="margin:10px 2px 0;max-width:none">Animacja to symulacja zdarzeń dyskretnych na tych samych parametrach co MVA (czasy wykładnicze, FIFO jako kolejka, PS jako podział procesora). Gdy żadne zapytanie nie jest obsługiwane, czas modelu biegnie szybko; gdy coś jest w serwerach, zwalnia. Kliknięcie karty klasy wyróżnia jej trasę.</p>
+ </div>
+</div>
+
+<nav class="sec" aria-label="Sekcje"><div class="wrap"><a href="#wyniki">Wyniki MVA</a><a href="#eksperymenty">Eksperymenty</a><a href="#krok">MVA krok po kroku</a><a href="#weryfikacja">Weryfikacja</a><a href="#model">Model i założenia</a><a href="#wzory">Wzory</a><a href="#wnioski">Wnioski</a></div></nav>
+
+<section class="band" id="wyniki"><div class="wrap">
+ <div class="hd"><h2 id="w-h">Wyniki dla K = (10, 6, 8, 4)</h2><p class="mut" id="w-sub"></p></div>
+ <div class="cols3">
+  <div><h3>Obciążenie węzłów ρ<sub>i</sub></h3><div class="bars" id="b-rho"></div><p class="small mut" id="b-rho-n" style="margin-top:10px"></p></div>
+  <div><h3>Czas odpowiedzi T<sub>r</sub> i gdzie upływa</h3><div class="bars" id="b-t"></div><div class="key" id="k-t"></div></div>
+  <div><h3>Średnia liczba zapytań K<sub>i</sub></h3><div class="bars" id="b-k"></div><div class="key" id="k-k"></div></div>
+ </div>
+ <h3 style="margin-top:30px">Szczegóły: czas przebywania na wizytę R<sub>ir</sub> [ms] i liczba zgłoszeń K<sub>ir</sub></h3>
+ <div class="scroll"><table id="t-res"></table></div>
+ <div class="pre" style="margin-top:12px"><button id="cpy">Kopiuj wyniki (CSV)</button><span class="small mut" id="cpym" style="align-self:center"></span></div>
+</div></section>
+
+<section class="band" id="eksperymenty"><div class="wrap">
+ <div class="hd"><h2>Eksperymenty: więcej lekarzy, szybsze serwery</h2><p class="mut">Mnożnik m skaluje liczbę lekarzy wszystkich klas (m = 2 to K = 2·K). Linie: przybliżone MVA Schweitzera; kropki: MVA dokładne. Wykresy liczą się od bieżących ustawień.</p></div>
+ <div class="cols">
+  <figure><h3 id="xa-h">Obciążenie serwerów a liczba lekarzy</h3><div class="fig" id="xa"><svg role="img" aria-label="Obciążenie węzłów w funkcji mnożnika liczby lekarzy"></svg></div><figcaption id="xa-c"></figcaption></figure>
+  <figure><h3>Czas odpowiedzi klas a liczba lekarzy</h3><div class="fig" id="xb"><svg role="img" aria-label="Czas odpowiedzi klas w funkcji mnożnika liczby lekarzy"></svg></div><figcaption id="xb-c"></figcaption></figure>
+  <figure><h3>Przyspieszenie archiwum PACS</h3><div class="fig" id="xc"><svg role="img" aria-label="Czas odpowiedzi klas w funkcji szybkości PACS"></svg></div><figcaption id="xc-c"></figcaption></figure>
+  <figure><h3>Przyspieszenie serwera aplikacji</h3><div class="fig" id="xd"><svg role="img" aria-label="Czas odpowiedzi klas w funkcji szybkości serwera aplikacji"></svg></div><figcaption id="xd-c"></figcaption></figure>
+ </div>
+</div></section>
+
+<section class="band" id="krok"><div class="wrap">
+ <div class="hd"><h2>MVA krok po kroku dla wybranego wektora k</h2><p class="mut">Każdy wektor k liczony jest z wyników dla k − 1<sub>r</sub>. Wybierz populację, aby zobaczyć podstawienia do wzorów.</p></div>
+ <div class="steps" id="ksteps" style="grid-template-columns:repeat(4,max-content);gap:10px 24px;margin-bottom:16px"></div>
+ <div class="scroll"><table id="t-k"></table></div>
+ <p class="small mut" id="k-ex" style="margin-top:12px;max-width:none"></p>
+</div></section>
+
+<section class="band" id="weryfikacja"><div class="wrap">
+ <div class="hd"><h2>Weryfikacja: trzy niezależne sprawdzenia</h2></div>
+ <div class="cols">
+  <div><h3>1. Jeden lekarz: brak kolejek</h3><p class="small mut">Gdy w sieci jest jedno zgłoszenie, nie czeka nigdzie, więc T<sub>r</sub> musi być równe sumie wymagań Σ e<sub>ir</sub>s<sub>ir</sub>.</p><div class="scroll"><table id="t-v1"></table></div></div>
+  <div><h3>2. Przykład z materiałów do ćwiczenia</h3><p class="small mut">Ten sam program uruchomiony na sieci z przykładu (FIFO 1 min, IS 2 min, FIFO 0,5 min; K = (1, 2)).</p><div class="scroll"><table id="t-v2"></table></div></div>
+ </div>
+ <h3 style="margin-top:30px">3. Symulacja zdarzeń dyskretnych a MVA</h3>
+ <p class="small mut">Symulacja ma 10 min rozbiegu i 4 h czasu modelu. Różnice rzędu kilku procent wynikają z losowości; przy większej liczbie zgłoszeń maleją.</p>
+ <div class="pre" style="margin-bottom:12px"><button id="vsim">Uruchom symulację 4 h</button><span class="small mut" id="vsim-m" style="align-self:center"></span></div>
+ <div class="scroll"><table id="t-v3"></table></div>
+</div></section>
+
+<section class="band" id="model"><div class="wrap">
+ <div class="hd"><h2>Model: lekarze, serwery i trasy zapytań</h2></div>
+ <div class="cols">
+  <div>
+   <h3>Opis systemu</h3>
+   <p>Elektroniczna Dokumentacja Medyczna (EDM) to szpitalny system wyszukiwania informacji. Lekarz przy terminalu wysyła zapytanie, czeka na odpowiedź, czyta ją (czas namysłu) i wysyła następne. Typowe scenariusze: wyszukanie pacjenta przed wizytą, przegląd historii leczenia, sprawdzenie wyników badań laboratoryjnych i otwarcie badania obrazowego RTG/MRI.</p>
+   <p>Każde zapytanie przechodzi przez serwer aplikacji i serwer autoryzacji, a następnie trafia do bazy danych lub archiwum PACS. Liczba lekarzy jest stała, więc system modelujemy jako <b>zamkniętą wieloklasową sieć BCMP</b>.</p>
+   <h3>Założenia</h3>
+   <ul>
+    <li>Sieć zamknięta: K<sub>r</sub> lekarzy klasy r krąży w sieci bez końca; brak zmiany klasy.</li>
+    <li>W1 typu IS (3): każdy lekarz myśli niezależnie, nie ma tam czekania.</li>
+    <li>W2 i W6 typu PS (2): procesor lub łącze dzielone po równo między obecne zapytania; czasy obsługi mogą zależeć od klasy.</li>
+    <li>W3, W4, W5 typu FIFO (1): jeden serwer, czas wykładniczy i <b>jednakowy dla wszystkich klas</b> (warunek BCMP; program go sprawdza).</li>
+    <li>Dlatego PACS (400 ms tylko dla K4) jest węzłem PS, a nie FIFO.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Węzły</h3>
+   <div class="scroll"><table><thead><tr><th>Nr</th><th class="l">Węzeł</th><th>Typ</th><th class="l">Uzasadnienie</th></tr></thead><tbody id="t-n"></tbody></table></div>
+   <h3 style="margin-top:22px">Klasy i trasy</h3>
+   <div class="scroll"><table><thead><tr><th>Klasa</th><th class="l">Zapytanie</th><th class="l">Trasa</th><th>K<sub>r</sub></th></tr></thead><tbody id="t-c"></tbody></table></div>
+  </div>
+ </div>
+ <div class="cols" style="margin-top:26px">
+  <div><h3>Liczba wizyt e<sub>ir</sub></h3><div class="scroll"><table id="t-e"></table></div><p class="small mut" style="margin-top:8px">K2 odwiedza W2 dwa razy: przed autoryzacją i po pobraniu historii (złożenie dokumentu).</p></div>
+  <div><h3>Średni czas obsługi s<sub>ir</sub> [ms], edytowalny</h3><div class="scroll"><table id="t-s"></table></div>
+   <div class="pre" style="margin-top:10px"><button id="sres">Przywróć wartości z projektu</button></div>
+   <p class="small mut" style="margin-top:8px">Zmiana w kolumnie FIFO zmienia ją dla wszystkich klas (warunek BCMP). Suwaki szybkości W2 i W6 dzielą te wartości.</p></div>
+ </div>
+ <h3 style="margin-top:22px">Skąd te wartości</h3>
+ <ul>
+  <li>Czas namysłu 5–15 s: przeczytanie listy pacjentów zajmuje kilka sekund, obejrzenie zdjęcia RTG/MRI dłużej (K4: 15 s).</li>
+  <li>Autoryzacja 10 ms: sprawdzenie tokenu sesji i uprawnień, jednakowe dla każdego zapytania.</li>
+  <li>Bazy danych 30–35 ms: zapytanie indeksowane do bazy relacyjnej szpitala.</li>
+  <li>PACS 400 ms: badanie ok. 20 MB przesyłane łączem ok. 400 Mb/s (20 MB · 8 / 400 Mb/s ≈ 0,4 s).</li>
+  <li>Serwer aplikacji 20–40 ms: logika biznesowa; K2 najdłużej, bo składa dokument z wielu rekordów.</li>
+ </ul>
+ <p class="small mut">Wartości są przyjęte w projekcie jako przykładowe, nie pochodzą z pomiarów rzeczywistego szpitala.</p>
+</div></section>
+
+<section class="band" id="wzory"><div class="wrap">
+ <div class="hd"><h2>Wzory metody wartości średnich</h2><p class="mut">MVA nie wymaga stałej normalizacyjnej G(K): liczy wartości średnie rekurencyjnie po wektorach populacji k = (k<sub>1</sub>, …, k<sub>4</sub>) od 0 do K = (10, 6, 8, 4), czyli 11 · 7 · 9 · 5 = 3465 wektorów.</p></div>
+ <div class="cols">
+  <div>
+   <h3>1. Twierdzenie o przybyciu</h3>
+   <p>W zamkniętej sieci BCMP zgłoszenie klasy r, przybywając do węzła i, widzi średnio taki stan sieci, jaki byłby w równowadze z populacją pomniejszoną o nie samo: k − 1<sub>r</sub>.</p>
+   <h3>2. Czas przebywania w węźle</h3>
+   <div class="math"><math display="block"><msub><mi>R</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>)</mo><mo>=</mo><msub><mi>s</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mrow><mo>[</mo><mn>1</mn><mo>+</mo><munder><mo>∑</mo><mi>s</mi></munder><msub><mi>K</mi><mrow><mi>i</mi><mi>s</mi></mrow></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>−</mo><msub><mn mathvariant="bold">1</mn><mi>r</mi></msub><mo>)</mo><mo>]</mo></mrow></math><p>FIFO: przybywający czeka na obsługę wszystkich obecnych; dzięki wykładniczości reszta obsługi bieżącego zgłoszenia też ma średnią s. PS: przy n obecnych każdy dostaje 1/n mocy, co daje ten sam wzór na średnią.</p></div>
+   <div class="math"><math display="block"><msub><mi>R</mi><mrow><mn>1</mn><mi>r</mi></mrow></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>)</mo><mo>=</mo><msub><mi>s</mi><mrow><mn>1</mn><mi>r</mi></mrow></msub></math><p>IS (W1): każdy lekarz ma własny „serwer”, nie ma kolejki.</p></div>
+  </div>
+  <div>
+   <h3>3. Przepustowość klasy: prawo Little’a dla całego cyklu</h3>
+   <div class="math"><math display="block"><msub><mi>λ</mi><mi>r</mi></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>)</mo><mo>=</mo><mfrac><msub><mi>k</mi><mi>r</mi></msub><mrow><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>e</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><msub><mi>R</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>)</mo></mrow></mfrac></math><p>k<sub>r</sub> lekarzy, każdy wykonuje cykl o średniej długości Σ e<sub>ir</sub>R<sub>ir</sub> (namysł + zapytanie).</p></div>
+   <h3>4. Liczba zgłoszeń w węźle: prawo Little’a dla węzła</h3>
+   <div class="math"><math display="block"><msub><mi>K</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>)</mo><mo>=</mo><msub><mi>λ</mi><mi>r</mi></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>)</mo><mspace width="0.2em"/><msub><mi>e</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mspace width="0.2em"/><msub><mi>R</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mo>(</mo><mi mathvariant="bold">k</mi><mo>)</mo></math></div>
+   <h3>5. Wielkości wynikowe dla k = K</h3>
+   <div class="math"><math display="block"><msub><mi>ρ</mi><mi>i</mi></msub><mo>=</mo><munder><mo>∑</mo><mi>r</mi></munder><msub><mi>λ</mi><mi>r</mi></msub><msub><mi>e</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><msub><mi>s</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mo>,</mo><mspace width="1em"/><msub><mi>T</mi><mi>r</mi></msub><mo>=</mo><munder><mo>∑</mo><mrow><mi>i</mi><mo>≠</mo><mn>1</mn></mrow></munder><msub><mi>e</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><msub><mi>R</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><mo>,</mo><mspace width="1em"/><msub><mi>K</mi><mi>i</mi></msub><mo>=</mo><munder><mo>∑</mo><mi>r</mi></munder><msub><mi>K</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub></math><p>Kontrola: Σ<sub>i</sub> K<sub>ir</sub> = k<sub>r</sub>. Wąskie gardło: węzeł o największym ρ<sub>i</sub> (bez W1).</p></div>
+   <p class="small mut">Dla dużych populacji stosujemy przybliżenie Schweitzera: K<sub>is</sub>(k − 1<sub>r</sub>) ≈ K<sub>is</sub>(k) · (k<sub>s</sub> − δ<sub>rs</sub>) / k<sub>s</sub>, iterowane do zbieżności.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="wnioski"><div class="wrap">
+ <div class="hd"><h2>Wnioski: serwer aplikacji ogranicza skalę, PACS ogranicza czas DICOM</h2><p class="mut">Dla parametrów z projektu, K = (10, 6, 8, 4).</p></div>
+ <div class="cols">
+  <div>
+   <ol>
+    <li><b>Wąskie gardło to serwer aplikacji W2</b> (ρ = 13,9 %): obsługuje wszystkie klasy, a K2 dwukrotnie. Dalej PACS (10,3 %) i baza pacjentów (8,9 %).</li>
+    <li><b>Najmniej obciążony jest serwer autoryzacji W3</b> (4,3 %), a nie baza laboratoryjna (4,6 %), jak zakładał szkic: W3 obsługuje wszystkie klasy, ale tylko 10 ms na zapytanie.</li>
+    <li><b>Czasy odpowiedzi:</b> K1 66 ms, K3 76 ms, K2 135 ms, K4 511 ms. Kolejki dodają tylko 8–13 % do czystych wymagań (60, 70, 120, 470 ms), więc system ma duży zapas.</li>
+    <li>W K4 aż 433 z 511 ms (85 %) to czas w PACS.</li>
+   </ol>
+  </div>
+  <div>
+   <ol start="5">
+    <li><b>Skalowanie:</b> przy 4× większej liczbie lekarzy (112) ρ<sub>W2</sub> = 55 %, a T<sub>2</sub> rośnie do 230 ms. Przy ok. 7× (196 lekarzy) W2 dochodzi do 91 % i czasy gwałtownie rosną; najszybciej K2 (936 ms), bo odwiedza W2 dwa razy.</li>
+    <li><b>Dwa razy szybszy PACS</b> skraca T<sub>4</sub> z 511 do 286 ms (−44 %), ale nie zmienia czasów innych klas.</li>
+    <li><b>Dwa razy szybszy serwer aplikacji</b> skraca wszystkie klasy (T<sub>2</sub> 135 → 86 ms) i przesuwa granicę nasycenia, więc to pierwsza inwestycja przy rozbudowie; PACS warto przyspieszyć, gdy celem jest szybsze otwieranie obrazów.</li>
+   </ol>
+  </div>
+ </div>
+</div></section>
+
+<footer><div class="wrap">Projekt z teorii kolejek, AGH. Obliczenia: wieloklasowe MVA w tej stronie i w programie <code>mva.py</code> (Python, biblioteka standardowa), z wynikami w <code>results/</code>. Liczby w Wnioskach pochodzą z <code>mva.py</code> dla parametrów bazowych.</div></footer>
+
+<script>
+{
+const NODES=[
+ {id:'W1',nm:'Lekarze',full:'Lekarze / terminale',t:'IS',why:'każdy lekarz „myśli” niezależnie, brak czekania',x:20,y:80,w:155,h:250},
+ {id:'W2',nm:'Aplikacja',full:'Serwer aplikacji',t:'PS',why:'procesor dzieli moc między wiele żądań',x:235,y:155,w:150,h:90},
+ {id:'W3',nm:'Autoryzacja',full:'Serwer autoryzacji',t:'FIFO',why:'krótka, jednakowa obsługa dla wszystkich',x:435,y:155,w:150,h:90},
+ {id:'W4',nm:'Pacjenci',full:'Baza pacjentów',t:'FIFO',why:'zapytania do bazy obsługiwane po kolei',x:640,y:58,w:150,h:90},
+ {id:'W5',nm:'Laboratorium',full:'Baza wyników laboratoryjnych',t:'FIFO',why:'zapytania do bazy obsługiwane po kolei',x:600,y:258,w:150,h:90},
+ {id:'W6',nm:'PACS',full:'Archiwum PACS (DICOM)',t:'PS',why:'transfer dużych plików, łącze dzielone',x:835,y:58,w:145,h:90}];
+const TY=NODES.map(n=>n.t);
+const CLS=[{id:'K1',nm:'Wyszukanie pacjenta'},{id:'K2',nm:'Historia leczenia'},{id:'K3',nm:'Wyniki laboratoryjne'},{id:'K4',nm:'Obrazy DICOM (RTG/MRI)'}];
+const ROUTES=[[0,1,2,3],[0,1,2,3,1],[0,1,2,4],[0,1,2,3,5]];
+const E=CLS.map((_,r)=>NODES.map((_,i)=>ROUTES[r].filter(x=>x===i).length));
+const S0=[[5000,20,10,30,0,0],[8000,40,10,30,0,0],[6000,25,10,0,35,0],[15000,30,10,30,0,400]];
+const K0=[10,6,8,4];
+const CC=['#35d0ff','#ff6b9a','#49e07a','#ffc03a'];
+const CV=['var(--k1)','var(--k2)','var(--k3)','var(--k4)'];
+const LW=1000,LH=430,MAXS=1.5e6;
+const $=s=>document.querySelector(s);
+const nf=(x,d=1)=>Number(x).toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pc=x=>nf(x*100,1)+' %';
+const ms=x=>x>=1000?nf(x/1000,2)+' s':nf(x,x<100?1:0)+' ms';
+const st={K:[...K0],S:S0.map(r=>[...r]),f2:1,f6:1,focus:-1,kx:[2,1,1,1]};
+const effS=()=>st.S.map(row=>row.map((v,i)=>i===1?v/st.f2:i===5?v/st.f6:v));
+const nstates=K=>K.reduce((a,k)=>a*(k+1),1);
+
+/* ---------- MVA ---------- */
+function step(net,k,qp){
+ const N=net.E[0].length,R=k.length,Rr=[],X=[],Kir=[],Qp=[];
+ for(let r=0;r<R;r++){
+  Rr.push(Array(N).fill(0));Kir.push(Array(N).fill(0));Qp.push(Array(N).fill(0));X.push(0);
+  if(!k[r])continue;let den=0;
+  for(let i=0;i<N;i++){if(!net.E[r][i])continue;const q=net.T[i]==='IS'?0:qp(r,i);Qp[r][i]=q;Rr[r][i]=net.S[r][i]*(1+q);den+=net.E[r][i]*Rr[r][i];}
+  X[r]=k[r]/den;for(let i=0;i<N;i++)Kir[r][i]=X[r]*net.E[r][i]*Rr[r][i];
+ }
+ return {k:[...k],R:Rr,X,Kir,Qp};
+}
+function solve(net,K){
+ const R=K.length,N=net.E[0].length,Ee=net.E,T=net.T,S=net.S;
+ const stride=Array(R).fill(1);for(let r=R-2;r>=0;r--)stride[r]=stride[r+1]*(K[r+1]+1);
+ const total=stride[0]*(K[0]+1),Q=new Float64Array(total*N),kk=new Int32Array(R),Rt=new Float64Array(N);
+ for(let idx=1;idx<total;idx++){
+  let r=R-1;while(r>=0){kk[r]++;if(kk[r]<=K[r])break;kk[r]=0;r--;}
+  const o=idx*N;
+  for(let c=0;c<R;c++){if(!kk[c])continue;const b=(idx-stride[c])*N;let den=0;
+   for(let i=0;i<N;i++){const e=Ee[c][i];if(!e){Rt[i]=0;continue;}Rt[i]=T[i]==='IS'?S[c][i]:S[c][i]*(1+Q[b+i]);den+=e*Rt[i];}
+   const x=kk[c]/den;for(let i=0;i<N;i++)if(Ee[c][i])Q[o+i]+=x*Ee[c][i]*Rt[i];}
+ }
+ const at=k=>{if(k.every(v=>!v))return null;let idx=0;k.forEach((v,r)=>idx+=v*stride[r]);return step(net,k,(r,i)=>Q[(idx-stride[r])*N+i]);};
+ return {at,final:at(K),states:total};
+}
+function schweitzer(net,K){
+ const R=K.length,N=net.E[0].length;
+ let Kir=K.map((k,r)=>{const n=net.E[r].filter(Boolean).length;return net.E[r].map(e=>e?k/n:0);}),res=null;
+ for(let it=0;it<20000;it++){
+  res=step(net,K,(r,i)=>{let q=0;for(let s=0;s<R;s++)if(K[s])q+=Kir[s][i]*(K[s]-(s===r?1:0))/K[s];return q;});
+  let d=0;for(let r=0;r<R;r++)for(let i=0;i<N;i++)d=Math.max(d,Math.abs(res.Kir[r][i]-Kir[r][i]));
+  Kir=res.Kir;if(d<1e-9)break;
+ }
+ return res;
+}
+const rhoOf=(net,res)=>net.E[0].map((_,i)=>res.X.reduce((a,x,r)=>a+x*net.E[r][i]*net.S[r][i],0));
+const tOf=(net,res)=>res.X.map((_,r)=>net.E[r].reduce((a,e,i)=>a+(net.T[i]==='IS'?0:e*res.R[r][i]),0));
+const kOf=res=>res.Kir[0].map((_,i)=>res.Kir.reduce((a,row)=>a+row[i],0));
+const netOf=S=>({E,T:TY,S});
+const best=(net,K,lim)=>nstates(K)<=lim?solve(net,K).final:schweitzer(net,K);
+
+/* ---------- discrete-event simulation ---------- */
+const ex=m=>-m*Math.log(1-Math.random());
+class Sim{
+ constructor(K,S){this.S=S;this.t=0;this.c=[];this.q=NODES.map(()=>[]);this.out=0;this.done=0;let seat=0;
+  K.forEach((n,r)=>{for(let j=0;j<n;j++){const c={r,pos:0,node:0,seat:seat++,fl:[],t0:0,tEnd:0,rem:0,rem0:1,cs:0};this.c.push(c);this.think(c);}});
+  this.reset();}
+ think(c){c.node=0;c.pos=0;c.t0=this.t;c.tEnd=this.t+ex(this.S[c.r][0]);}
+ reset(){this.T0=this.t;this.area=NODES.map(()=>[0,0,0,0]);this.bt=NODES.map(()=>0);this.sumT=[0,0,0,0];this.nT=[0,0,0,0];}
+ next(){let b=Infinity,w=null;
+  for(const c of this.c)if(c.node===0&&c.tEnd<b){b=c.tEnd;w=c;}
+  for(let i=1;i<6;i++){const q=this.q[i];if(!q.length)continue;
+   if(TY[i]==='FIFO'){if(q[0].tEnd<b){b=q[0].tEnd;w=q[0];}}
+   else{const n=q.length;for(const c of q){const tt=this.t+Math.max(0,c.rem)*n;if(tt<b){b=tt;w=c;}}}}
+  return [b,w];}
+ adv(tn){const dt=tn-this.t;if(dt<=0)return;
+  for(const c of this.c)this.area[c.node][c.r]+=dt;
+  for(let i=1;i<6;i++){const q=this.q[i];if(!q.length)continue;this.bt[i]+=dt;if(TY[i]==='PS'){const d=dt/q.length;for(const c of q)c.rem-=d;}}
+  this.t=tn;}
+ fire(c){const from=c.node;
+  if(from!==0){const q=this.q[from];q.splice(q.indexOf(c),1);
+   if(TY[from]==='FIFO'&&q.length){q[0].t0=this.t;q[0].tEnd=this.t+ex(this.S[q[0].r][from]);}}
+  const rt=ROUTES[c.r];c.pos=(c.pos+1)%rt.length;const to=rt[c.pos];
+  if(from===0){c.cs=this.t;this.out++;}
+  if(to===0){this.sumT[c.r]+=this.t-c.cs;this.nT[c.r]++;this.done++;this.out--;this.think(c);}
+  else{c.node=to;const q=this.q[to];q.push(c);
+   if(TY[to]==='FIFO'){if(q.length===1){c.t0=this.t;c.tEnd=this.t+ex(this.S[c.r][to]);}}
+   else{c.rem0=c.rem=ex(this.S[c.r][to]);}}
+  if(this.onMove)this.onMove(c,from,to);}
+ run(until){for(let g=0;g<5e6;g++){const [tn,c]=this.next();if(!c||tn>until){this.adv(until);return;}this.adv(tn);this.fire(c);}}
+}
+
+/* ---------- paths on the canvas ---------- */
+const ctr=n=>[n.x+n.w/2,n.y+n.h/2];
+const lanes={};
+ROUTES.forEach((rt,r)=>rt.forEach((a,j)=>{const b=rt[(j+1)%rt.length];if(b===0||(a===3&&b===1))return;(lanes[a+'-'+b]=lanes[a+'-'+b]||[]).push(r);}));
+const stubX=n=>n.x+n.w-15;
+const railY=r=>380+r*11, w1X=r=>NODES[0].x+NODES[0].w/2-30+r*20;
+const pcache={};
+function pathFor(r,a,b){
+ const key=r+':'+a+'-'+b;if(pcache[key])return pcache[key];
+ let pts;const A=NODES[a],B=NODES[b];
+ if(b===0)pts=[[stubX(A),A.y+A.h],[stubX(A),railY(r)],[w1X(r),railY(r)],[w1X(r),B.y+B.h]];
+ else if(a===3&&b===1){const p0=[A.x+A.w/2,A.y],p2=[B.x+B.w/2+20,B.y],c=[510,-22];pts=[];for(let t=0;t<=1.0001;t+=1/28)pts.push([(1-t)**2*p0[0]+2*(1-t)*t*c[0]+t*t*p2[0],(1-t)**2*p0[1]+2*(1-t)*t*c[1]+t*t*p2[1]]);}
+ else{const L=lanes[a+'-'+b],idx=L.indexOf(r),off=(idx-(L.length-1)/2)*6,[x1,y1]=ctr(A),[x2,y2]=ctr(B),d=Math.hypot(x2-x1,y2-y1),nx=-(y2-y1)/d*off,ny=(x2-x1)/d*off;pts=[[x1+nx,y1+ny],[x2+nx,y2+ny]];}
+ const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+ return pcache[key]={pts,cum,len:cum[cum.length-1]};
+}
+function pointAt(p,f){const d=f*p.len;let i=1;while(i<p.cum.length-1&&p.cum[i]<d)i++;const s=p.cum[i]-p.cum[i-1]||1,u=(d-p.cum[i-1])/s,a=p.pts[i-1],b=p.pts[i];return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];}
+
+/* ---------- state ---------- */
+let cur=null,sim=null,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TEMPI=[0.02,0.05,0.1,0.2,0.5,1];
+let tempo=0.1;
+
+function newSim(){sim=new Sim(st.K,effS());sim.onMove=(c,a,b)=>{const p=pathFor(c.r,a,b);c.fl.push({p,f:0,d:0.25+p.len/1400});};}
+
+function update(){
+ const S=effS(),net=netOf(S),n=nstates(st.K),exact=n<=MAXS;
+ const G=exact?solve(net,st.K):null,res=exact?G.final:schweitzer(net,st.K);
+ const rho=rhoOf(net,res),T=tOf(net,res),Ki=kOf(res);
+ let bi=1;for(let i=2;i<6;i++)if(rho[i]>rho[bi])bi=i;
+ cur={net,res,rho,T,Ki,exact,G,bi,n};
+ renderTop();renderRO();renderResults();renderExplorer();renderV1();renderParams();
+ newSim();
+ clearTimeout(update.tm);update.tm=setTimeout(renderExperiments,80);
+}
+
+/* ---------- header + readouts ---------- */
+function renderTop(){
+ const {rho,T,bi,res,net}=cur,tot=st.K.reduce((a,b)=>a+b,0);
+ let sl=-1;T.forEach((t,r)=>{if(st.K[r]&&(sl<0||t>T[sl]))sl=r;});
+ let dom=1,dv=0;for(let i=1;i<6;i++){const v=net.E[sl][i]*res.R[sl][i];if(v>dv){dv=v;dom=i;}}
+ const B=NODES[bi];
+ $('#finding').textContent=`Wąskim gardłem jest ${B.full.toLowerCase()} ${B.id} (ρ = ${pc(rho[bi])}). Najdłużej czeka klasa ${CLS[sl].id}: ${ms(T[sl])}, z czego ${ms(dv)} w węźle ${NODES[dom].id}.`;
+ $('#sp-n').textContent=tot;$('#sp-s').textContent=cur.exact?cur.n.toLocaleString('pl-PL'):'≈';
+ $('#sp-m').textContent=cur.exact?'wektorów MVA':'MVA Schweitzera';
+}
+function renderRO(){
+ $('#ros').innerHTML=CLS.map((c,r)=>`<button class="ro" style="--c:${CC[r]}" data-r="${r}" aria-pressed="${st.focus===r}"><div class="rh"><b>${c.id}</b>${c.nm}</div><div class="big" id="ro-t${r}">—</div><div class="sub" id="ro-s${r}"></div><div class="sub" id="ro-l${r}"></div></button>`).join('');
+ CLS.forEach((_,r)=>{const k=st.K[r];
+  $('#ro-t'+r).innerHTML=k?`${nf(cur.T[r],cur.T[r]<100?1:0)}<small> ms MVA</small>`:'—';
+  $('#ro-l'+r).textContent=k?`λ ${nf(cur.res.X[r]*1000,2)} /s, ${k} lekarzy`:'brak lekarzy';});
+}
+$('#ros').addEventListener('click',e=>{const b=e.target.closest('.ro');if(!b)return;const r=+b.dataset.r;st.focus=st.focus===r?-1:r;document.querySelectorAll('.ro').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.r===st.focus));});
+function liveRO(){
+ if(!sim)return;
+ CLS.forEach((_,r)=>{const el=$('#ro-s'+r);if(!el)return;el.textContent=sim.nT[r]?`symulacja ${nf(sim.sumT[r]/sim.nT[r],sim.sumT[r]/sim.nT[r]<100?1:0)} ms (n = ${sim.nT[r]})`:'symulacja: czekam na zapytania';});
+ const t=sim.t/1000,h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;
+ $('#clk').textContent=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${nf(s,1).padStart(4,'0')}`;
+ $('#mdone').textContent='ukończone zapytania: '+sim.done.toLocaleString('pl-PL');
+ const busy=sim.out>0;$('#mst').textContent=!playing?'pauza':busy?`obsługa: zwolnione, 1 s = ${nf(tempo*1000,0)} ms modelu`:'namysł lekarzy: przyspieszone';
+ $('#mst').classList.toggle('on',busy&&playing);
+}
+
+/* ---------- canvas ---------- */
+const cvs=$('#cvs'),cx=cvs.getContext('2d'),cvw=$('#cv');let scl=1;
+function sizeCv(){const w=Math.max(cvw.clientWidth,760),h=Math.round(w*LH/LW),d=devicePixelRatio||1;cvs.style.width=w+'px';cvs.style.height=h+'px';cvs.width=w*d;cvs.height=h*d;scl=w/LW*d;}
+const cvro=new ResizeObserver(sizeCv);cvro.observe(cvw);
+function rr(x,y,w,h,r){cx.beginPath();cx.moveTo(x+r,y);cx.arcTo(x+w,y,x+w,y+h,r);cx.arcTo(x+w,y+h,x,y+h,r);cx.arcTo(x,y+h,x,y,r);cx.arcTo(x,y,x+w,y,r);cx.closePath();}
+function poly(p){cx.beginPath();p.pts.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.stroke();}
+function dot(x,y,r,col,a,ring){cx.globalAlpha=a;cx.fillStyle=col;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();
+ if(ring!=null){cx.strokeStyle=col;cx.lineWidth=1.6;cx.beginPath();cx.arc(x,y,r+3,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,Math.max(0,ring)));cx.stroke();}cx.globalAlpha=1;}
+function draw(){
+ if(!sim||!cur)return;
+ cx.setTransform(scl,0,0,scl,0,0);cx.fillStyle='#0c1418';cx.fillRect(0,0,LW,LH);
+ cx.strokeStyle='#121e24';cx.lineWidth=1;for(let x=0;x<=LW;x+=25){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,LH);cx.stroke();}for(let y=0;y<=LH;y+=25){cx.beginPath();cx.moveTo(0,y);cx.lineTo(LW,y);cx.stroke();}
+ const fa=r=>st.focus<0?1:st.focus===r?1:.15;
+ ROUTES.forEach((rt,r)=>{if(!st.K[r])return;rt.forEach((a,j)=>{const b=rt[(j+1)%rt.length];const p=pathFor(r,a,b);
+  cx.globalAlpha=(st.focus===r?.95:.42)*fa(r);cx.strokeStyle=CC[r];cx.lineWidth=st.focus===r?3:2;cx.setLineDash(b===0?[5,5]:[]);poly(p);});});
+ cx.setLineDash([]);cx.globalAlpha=1;
+ cx.font='500 12px Inter,sans-serif';cx.fillStyle='#7f939c';cx.textAlign='left';
+ cx.fillText('powrót do W1 po odpowiedzi',210,railY(3)+14);
+ cx.fillStyle=CC[1];cx.globalAlpha=fa(1);cx.fillText('K2: z bazy z powrotem do W2',420,46);cx.globalAlpha=1;
+ const tot=sim.c.length;
+ NODES.forEach((n,i)=>{
+  const hot=i===cur.bi;rr(n.x,n.y,n.w,n.h,10);cx.fillStyle='#111b21';cx.fill();cx.strokeStyle=hot?'#e8eef1':'#2b3b45';cx.lineWidth=hot?1.8:1.2;cx.stroke();
+  cx.fillStyle='#e3edf1';cx.font='600 15px "Barlow Semi Condensed",sans-serif';cx.textAlign='left';cx.fillText(n.id+' '+n.nm,n.x+10,n.y+20);
+  cx.font='500 11px Inter,sans-serif';cx.fillStyle='#8aa0aa';cx.textAlign='right';cx.fillText(n.t,n.x+n.w-10,n.y+19);cx.textAlign='left';
+  if(i===0){cx.fillText(`w namyśle (MVA): ${nf(cur.Ki[0],1)}`,n.x+10,n.y+n.h-26);cx.fillText(`teraz w sieci: ${sim.out} z ${tot}`,n.x+10,n.y+n.h-11);return;}
+  const mw=n.w-20;cx.fillStyle='#1d2b33';cx.fillRect(n.x+10,n.y+n.h-12,mw,4);cx.fillStyle=hot?'#f2f6f8':'#6f8792';cx.fillRect(n.x+10,n.y+n.h-12,mw*Math.min(1,cur.rho[i]),4);
+  cx.fillStyle=hot?'#f2f6f8':'#9fb2bb';cx.fillText('ρ '+pc(cur.rho[i]),n.x+10,n.y+n.h-19);cx.textAlign='right';cx.fillText('K '+nf(cur.Ki[i],2),n.x+n.w-10,n.y+n.h-19);cx.textAlign='left';
+  if(hot){cx.fillStyle='#e8eef1';cx.font='600 12px Inter,sans-serif';cx.fillText('wąskie gardło',n.x+4,n.y+n.h+16);}
+  if(TY[i]==='FIFO'){cx.strokeStyle='#3a4d57';cx.lineWidth=1;cx.beginPath();cx.arc(n.x+n.w-22,n.y+46,9,0,7);cx.stroke();}
+ });
+ // seats in W1
+ const W1=NODES[0],ax=W1.x+12,ay=W1.y+32,aw=W1.w-24,ah=W1.h-74,cols=Math.max(1,Math.ceil(Math.sqrt(tot*aw/ah))),rows=Math.max(1,Math.ceil(tot/cols)),cw=aw/cols,ch=ah/rows,rd=Math.max(2,Math.min(5.5,Math.min(cw,ch)*.3));
+ const seat=c=>[ax+cw*(c.seat%cols+.5),ay+ch*(Math.floor(c.seat/cols)+.5)];
+ for(const c of sim.c){if(c.node===0&&!c.fl.length){const [x,y]=seat(c);dot(x,y,rd,CC[c.r],.5*fa(c.r),rd>3.5?(sim.t-c.t0)/(c.tEnd-c.t0):null);}
+  else{const [x,y]=seat(c);cx.strokeStyle='#26353e';cx.lineWidth=1;cx.beginPath();cx.arc(x,y,rd,0,7);cx.stroke();}}
+ // queues
+ for(let i=1;i<6;i++){const n=NODES[i],q=sim.q[i].filter(c=>!c.fl.length),y=n.y+46;
+  if(TY[i]==='FIFO'){const cap=Math.floor((n.w-40)/14);
+   q.forEach((c,j)=>{if(j>cap)return;const x=n.x+n.w-22-j*14;const sv=sim.q[i][0]===c;dot(x,y,5,CC[c.r],fa(c.r),sv?(sim.t-c.t0)/(c.tEnd-c.t0):null);});
+   if(q.length>cap+1){cx.fillStyle='#e3edf1';cx.font='600 12px Inter';cx.fillText('+'+(q.length-cap-1),n.x+8,y+4);}}
+  else{const cap=Math.floor((n.w-24)/15);q.forEach((c,j)=>{if(j>=cap)return;dot(n.x+18+j*15,y,5,CC[c.r],fa(c.r),1-c.rem/c.rem0);});
+   if(q.length>cap){cx.fillStyle='#e3edf1';cx.font='600 12px Inter';cx.textAlign='right';cx.fillText('+'+(q.length-cap),n.x+n.w-8,y+4);cx.textAlign='left';}}}
+ // flights
+ for(const c of sim.c){if(!c.fl.length)continue;const f=c.fl[0];
+  for(let k=5;k>=1;k--){const [x,y]=pointAt(f.p,Math.max(0,f.f-k*.03));dot(x,y,4.5-k*.6,CC[c.r],(.32-k*.05)*fa(c.r));}
+  const [x,y]=pointAt(f.p,f.f);dot(x,y,5.5,CC[c.r],fa(c.r));}
+}
+
+/* ---------- animation loop ---------- */
+let last=performance.now(),acc=0;
+function frame(ts){
+ const wall=Math.min(.1,(ts-last)/1000);last=ts;
+ if(playing&&sim){
+  let w=wall,g=0;const fast=Math.max(4000,tempo*1000*25);
+  while(w>1e-9&&g++<2000){const rate=sim.out>0?tempo*1000:fast;const [tn,c]=sim.next();const tg=sim.t+w*rate;
+   if(c&&tn<=tg){w-=(tn-sim.t)/rate;sim.adv(tn);sim.fire(c);}else{sim.adv(tg);w=0;}}
+  for(const c of sim.c){if(!c.fl.length)continue;const sp=c.fl.length>2?c.fl.length:1;c.fl[0].f+=wall*sp/c.fl[0].d;while(c.fl.length&&c.fl[0].f>=1){const o=c.fl.shift().f-1;if(c.fl.length)c.fl[0].f=o;}}
+ }
+ draw();acc+=wall;if(acc>.25){acc=0;liveRO();}
+ requestAnimationFrame(frame);
+}
+
+/* ---------- controls ---------- */
+function renderSteps(){
+ $('#steps').innerHTML=CLS.map((c,r)=>`<div class="stp" style="--c:${CV[r]}"><i></i><span>${c.id}</span><button data-r="${r}" data-d="-1" aria-label="mniej lekarzy ${c.id}">−</button><output>${st.K[r]}</output><button data-r="${r}" data-d="1" aria-label="więcej lekarzy ${c.id}">+</button></div>`).join('');
+}
+$('#steps').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const r=+b.dataset.r,v=st.K[r]+ +b.dataset.d;if(v<0||v>40)return;const K=[...st.K];K[r]=v;if(K.every(x=>!x))return;st.K=K;renderSteps();markPre();update();});
+const PRE=[{n:'Projekt',K:K0,f2:1,f6:1},{n:'2× lekarzy',K:K0.map(k=>2*k),f2:1,f6:1},{n:'4× lekarzy',K:K0.map(k=>4*k),f2:1,f6:1},{n:'PACS 2× szybszy',K:K0,f2:1,f6:2},{n:'W2 2× szybszy',K:K0,f2:2,f6:1}];
+$('#pre').innerHTML=PRE.map((p,i)=>`<button data-i="${i}">${p.n}</button>`).join('');
+function markPre(){document.querySelectorAll('#pre button').forEach(b=>{const p=PRE[+b.dataset.i];b.setAttribute('aria-pressed',p.K.every((k,r)=>k===st.K[r])&&p.f2===st.f2&&p.f6===st.f6&&JSON.stringify(st.S)===JSON.stringify(S0));});}
+$('#pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const p=PRE[+b.dataset.i];st.K=[...p.K];st.f2=p.f2;st.f6=p.f6;st.S=S0.map(r=>[...r]);$('#f2').value=p.f2;$('#f6').value=p.f6;syncF();renderSteps();markPre();update();});
+function syncF(){$('#f2v').textContent='×'+nf(st.f2,st.f2%1?2:0);$('#f6v').textContent='×'+nf(st.f6,st.f6%1?2:0);}
+['f2','f6'].forEach(id=>$('#'+id).addEventListener('input',e=>{st[id]=+e.target.value;syncF();markPre();clearTimeout(syncF.tm);syncF.tm=setTimeout(update,120);}));
+function syncT(){tempo=TEMPI[+$('#tempo').value];$('#tv').textContent=`1 s = ${nf(tempo*1000,0)} ms modelu`;}
+$('#tempo').addEventListener('input',syncT);
+$('#play').addEventListener('click',()=>{playing=!playing;$('#play').textContent=playing?'Pauza':'Start';liveRO();});
+$('#rst').addEventListener('click',()=>{newSim();liveRO();});
+
+/* ---------- results ---------- */
+function bars(el,rows,max){el.innerHTML=rows.map(r=>`<div class="br${r.hot?' hot':''}"><span>${r.l}</span><div class="tr">${r.seg.map(s=>`<span title="${s.t}" style="width:${Math.max(0,s.v/max*100)}%;background:${s.c};color:${s.tc||'#fff'}">${s.v/max>.14&&s.x?s.x:''}</span>`).join('')}</div><span class="v">${r.v}</span></div>`).join('');}
+const NC=['','var(--n2)','var(--n3)','var(--n4)','var(--n5)','var(--n6)'];
+function renderResults(){
+ const {rho,T,Ki,res,net,bi}=cur;
+ $('#w-h').textContent=`Wyniki dla K = (${st.K.join(', ')})`;
+ $('#w-sub').textContent=(cur.exact?`Dokładne MVA po ${cur.n.toLocaleString('pl-PL')} wektorach populacji.`:'Populacja zbyt duża na dokładną rekursję w przeglądarce: przybliżenie Schweitzera.')+(st.f2!==1||st.f6!==1||JSON.stringify(st.S)!==JSON.stringify(S0)?' Parametry zmienione względem projektu.':'');
+ bars($('#b-rho'),[1,2,3,4,5].map(i=>({l:`${NODES[i].id} ${NODES[i].nm}`,hot:i===bi,v:pc(rho[i]),seg:[{v:rho[i],c:i===bi?'var(--hi)':'var(--lo)',t:pc(rho[i])}]})),1);
+ $('#b-rho-n').textContent=`Skala 0–100 %. W1 (IS) nie ma obciążenia w tym sensie: średnio ${nf(Ki[0],2)} z ${st.K.reduce((a,b)=>a+b,0)} lekarzy jest w namyśle.`;
+ const tm=Math.max(...T,1);
+ bars($('#b-t'),CLS.map((c,r)=>({l:`<span class="cdot" style="background:${CV[r]}"></span>${c.id}`,v:st.K[r]?ms(T[r]):'—',seg:[1,2,3,4,5].filter(i=>E[r][i]).map(i=>({v:E[r][i]*res.R[r][i],c:NC[i],tc:`var(--t${i+1})`,x:NODES[i].id,t:`${NODES[i].id}: ${nf(E[r][i]*res.R[r][i],1)} ms`}))})),tm);
+ $('#k-t').innerHTML=[1,2,3,4,5].map(i=>`<span><i style="background:${NC[i]}"></i>${NODES[i].id} ${NODES[i].nm}</span>`).join('');
+ const km=Math.max(...Ki.slice(1),.001);
+ bars($('#b-k'),[1,2,3,4,5].map(i=>({l:`${NODES[i].id} ${NODES[i].nm}`,v:nf(Ki[i],3),seg:CLS.map((c,r)=>({v:res.Kir[r][i],c:CV[r],t:`${c.id}: ${nf(res.Kir[r][i],4)}`}))})),km*1.05);
+ $('#k-k').innerHTML=CLS.map((c,r)=>`<span><i style="background:${CV[r]}"></i>${c.id} ${c.nm}</span>`).join('');
+ $('#t-res').innerHTML=`<thead><tr><th>Klasa</th>${NODES.map(n=>`<th>${n.id}</th>`).join('')}<th>λ<sub>r</sub> [1/s]</th><th>T<sub>r</sub> [ms]</th><th>Σ<sub>i</sub> K<sub>ir</sub></th></tr></thead><tbody>`+
+  CLS.map((c,r)=>`<tr><td><span class="cdot" style="background:${CV[r]}"></span>${c.id}</td>${NODES.map((n,i)=>`<td>${E[r][i]?nf(res.R[r][i],2)+`<span class="f">K = ${nf(res.Kir[r][i],4)}</span>`:'–'}</td>`).join('')}<td>${nf(res.X[r]*1000,4)}</td><td>${st.K[r]?nf(T[r],2):'—'}</td><td>${nf(res.Kir[r].reduce((a,b)=>a+b,0),6)} <span class="ok">= ${st.K[r]}</span></td></tr>`).join('')+
+  `<tr><td>ρ<sub>i</sub> / K<sub>i</sub></td>${NODES.map((n,i)=>`<td>${i?pc(rho[i]):'–'}<span class="f">K = ${nf(Ki[i],4)}</span></td>`).join('')}<td></td><td></td><td></td></tr></tbody>`;
+}
+$('#cpy').addEventListener('click',async()=>{
+ const {res,rho,T,Ki}=cur;const L=['klasa;'+NODES.map(n=>'R_'+n.id+'_ms').join(';')+';lambda_1_s;T_ms;'+NODES.map(n=>'K_'+n.id).join(';')];
+ CLS.forEach((c,r)=>L.push([c.id,...res.R[r].map(v=>v.toFixed(4)),(res.X[r]*1000).toFixed(5),T[r].toFixed(3),...res.Kir[r].map(v=>v.toFixed(5))].join(';').replace(/\./g,',')));
+ L.push(['rho',...rho.map(v=>v.toFixed(5))].join(';').replace(/\./g,','));L.push(['K_i',...Ki.map(v=>v.toFixed(5))].join(';').replace(/\./g,','));
+ try{await navigator.clipboard.writeText(L.join('\n'));$('#cpym').textContent='Skopiowano do schowka.';}catch(e){$('#cpym').textContent='Przeglądarka nie pozwoliła na kopiowanie.';}
+});
+
+/* ---------- line charts ---------- */
+function nice(m){const p=10**Math.floor(Math.log10(m||1)),f=m/p;return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p;}
+function chart(id,cfg){
+ const el=$('#'+id),svg=el.querySelector('svg');
+ el._d=()=>{const W=el.clientWidth,H=el.clientHeight,nar=W<520,m={l:54,r:nar?40:70,t:14,b:40},pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const ymax=cfg.ymax||nice(Math.max(...cfg.series.flatMap(s=>s.pts.map(p=>p[1])))*1.05);
+  const X=x=>m.l+(x-cfg.x0)/(cfg.x1-cfg.x0)*pw,Y=y=>m.t+ph-Math.min(y,ymax*1.04)/ymax*ph;
+  let h='';const yt=5;for(let k=0;k<=yt;k++){const v=ymax/yt*k;h+=`<line class="ax" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end">${cfg.yf(v)}</text>`;}
+  cfg.xt.forEach((v,j)=>{if(nar&&j%2)return;h+=`<text x="${X(v)}" y="${H-m.b+18}" text-anchor="middle">${cfg.xf(v)}</text>`;});
+  h+=`<text x="${W-m.r}" y="${H-4}" text-anchor="end">${cfg.xl}</text>`;
+  if(cfg.vline!=null)h+=`<line x1="${X(cfg.vline)}" x2="${X(cfg.vline)}" y1="${m.t}" y2="${m.t+ph}" stroke="var(--mut)" stroke-dasharray="3 4"/><text x="${X(cfg.vline)+6}" y="${cfg.hline!=null?m.t+ph-8:m.t+12}">${cfg.vl}</text>`;
+  if(cfg.hline!=null)h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(cfg.hline)}" y2="${Y(cfg.hline)}" stroke="var(--ink)" stroke-dasharray="6 4"/><text x="${m.l+6}" y="${Y(cfg.hline)+16}">${cfg.hl}</text>`;
+  const labs=[];
+  cfg.series.forEach(s=>{h+=`<polyline fill="none" stroke="${s.c}" stroke-width="${s.w||2.2}" stroke-linejoin="round" points="${s.pts.map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`;
+   (s.dots||[]).forEach(p=>h+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4.5" fill="var(--bg)" stroke="${s.c}" stroke-width="2"/>`);
+   const lp=s.pts[s.pts.length-1];labs.push({y:Y(lp[1]),x:X(lp[0]),t:s.n,c:s.c});});
+  labs.sort((a,b)=>a.y-b.y);for(let k=1;k<labs.length;k++)if(labs[k].y-labs[k-1].y<15)labs[k].y=labs[k-1].y+15;
+  const lim=m.t+ph-6;if(labs.length&&labs[labs.length-1].y>lim){labs[labs.length-1].y=lim;for(let k=labs.length-2;k>=0;k--)if(labs[k+1].y-labs[k].y<15)labs[k].y=labs[k+1].y-15;}
+  labs.forEach(l=>h+=`<text x="${l.x+6}" y="${l.y+4}" style="fill:${l.c};font-weight:600">${l.t}</text>`);
+  svg.innerHTML=h;};
+ if(!el._ro){el._ro=new ResizeObserver(()=>el._d());el._ro.observe(el);}
+ el._d();
+}
+function renderExperiments(){
+ const S=effS(),net=netOf(S),ms_=[];for(let m=.5;m<=10.0001;m+=.5)ms_.push(m);
+ const sc=m=>st.K.map(k=>Math.round(k*m));
+ const ap=ms_.map(m=>{const K=sc(m);if(K.every(v=>!v))return null;const r=schweitzer(net,K);return {m,rho:rhoOf(net,r),T:tOf(net,r)};}).filter(Boolean);
+ const ex_=[1,2,3,4].filter(m=>nstates(sc(m))<=6e5).map(m=>{const r=solve(net,sc(m)).final;return {m,rho:rhoOf(net,r),T:tOf(net,r)};});
+ const bi=cur.bi;
+ chart('xa',{x0:0,x1:10,xt:[0,1,2,3,4,5,6,7,8,9,10],xf:v=>v?v+'×':'0',xl:'mnożnik liczby lekarzy m',yf:v=>nf(v*100,0)+' %',ymax:1,hline:1,hl:'nasycenie ρ = 100 %',vline:1,vl:'obecnie',
+  series:[1,2,3,4,5].map(i=>({n:NODES[i].id,c:i===bi?'var(--hi)':'var(--lo)',w:i===bi?3:1.6,pts:ap.map(a=>[a.m,a.rho[i]]),dots:ex_.map(a=>[a.m,a.rho[i]])})).sort((a,b)=>a.w-b.w)});
+ const sat=ap.find(a=>a.rho[bi]>=.9);
+ $('#xa-c').textContent=sat?`${NODES[bi].id} przekracza 90 % przy ok. ${nf(sat.m,1)}× obecnej liczby lekarzy (${sc(sat.m).reduce((a,b)=>a+b,0)} osób). Pozostałe węzły mają wtedy zapas.`:`Nawet przy 10× liczbie lekarzy żaden węzeł nie przekracza 90 %.`;
+ const act=CLS.map((_,r)=>r).filter(r=>st.K[r]);
+ const tmax=Math.max(...ap.flatMap(a=>act.map(r=>a.T[r])));
+ chart('xb',{x0:0,x1:10,xt:[0,1,2,3,4,5,6,7,8,9,10],xf:v=>v?v+'×':'0',xl:'mnożnik liczby lekarzy m',yf:v=>tmax>2000?nf(v/1000,1)+' s':nf(v,0)+' ms',vline:1,vl:'obecnie',
+  series:act.map(r=>({n:CLS[r].id,c:CV[r],pts:ap.map(a=>[a.m,a.T[r]]),dots:ex_.map(a=>[a.m,a.T[r]])}))});
+ const a1=ap.find(a=>a.m===1),a4=ap.find(a=>a.m===4);
+ if(a1&&a4){const r=act.reduce((b,r)=>a4.T[r]/a1.T[r]>a4.T[b]/a1.T[b]?r:b,act[0]);$('#xb-c').textContent=`Najszybciej rośnie czas ${CLS[r].id}: z ${ms(a1.T[r])} do ${ms(a4.T[r])} przy 4× liczbie lekarzy.`;}
+ const fs=[];for(let f=.5;f<=4.0001;f+=.25)fs.push(f);
+ const sweep=(node)=>fs.map(f=>{const S2=st.S.map(row=>row.map((v,i)=>i===1?v/(node===1?f:st.f2):i===5?v/(node===5?f:st.f6):v)),n2=netOf(S2);const r=best(n2,st.K,2e5);return {f,T:tOf(n2,r)};});
+ [[5,'xc',st.f6,'szybkość PACS'],[1,'xd',st.f2,'szybkość W2']].forEach(([node,id,fc,xl])=>{const sw=sweep(node);
+  chart(id,{x0:.5,x1:4,xt:[.5,1,1.5,2,2.5,3,3.5,4],xf:v=>'×'+nf(v,v%1?1:0),xl,yf:v=>nf(v,0)+' ms',vline:fc,vl:'obecnie',series:act.map(r=>({n:CLS[r].id,c:CV[r],pts:sw.map(a=>[a.f,a.T[r]])}))});
+  const b=sw.find(a=>a.f===fc)||sw[2],d=sw.find(a=>a.f===Math.min(4,fc*2));
+  if(b&&d){const r=act.reduce((x,r)=>(b.T[r]-d.T[r])>(b.T[x]-d.T[x])?r:x,act[0]);$('#'+id+'-c').textContent=`Dwukrotne przyspieszenie (×${nf(fc,fc%1?2:0)} → ×${nf(d.f,d.f%1?2:0)}) najbardziej skraca ${CLS[r].id}: ${ms(b.T[r])} → ${ms(d.T[r])}. `+(node===5?'Klasy, które nie odwiedzają PACS, prawie się nie zmieniają.':'Zyskują wszystkie klasy, bo każda przechodzi przez W2.');}
+ });
+}
+
+/* ---------- explorer ---------- */
+function renderExplorer(){
+ st.kx=st.kx.map((v,r)=>Math.min(v,st.K[r]));if(st.kx.every(v=>!v))st.kx=st.K.map(k=>k?1:0);
+ $('#ksteps').innerHTML=CLS.map((c,r)=>`<div class="stp" style="--c:${CV[r]}"><i></i><span>k<sub>${r+1}</sub></span><button data-r="${r}" data-d="-1" aria-label="mniej k${r+1}">−</button><output>${st.kx[r]}</output><button data-r="${r}" data-d="1" aria-label="więcej k${r+1}">+</button></div>`).join('');
+ if(!cur.exact){$('#t-k').innerHTML='';$('#k-ex').textContent='Przy tej populacji strona używa przybliżenia Schweitzera; zmniejsz liczbę lekarzy, aby zobaczyć dokładną rekursję.';return;}
+ const R=cur.G.at(st.kx),net=cur.net,act=CLS.map((_,r)=>r).filter(r=>st.kx[r]);
+ $('#t-k').innerHTML=`<thead><tr><th class="l">Węzeł</th>${act.map(r=>`<th><span class="cdot" style="background:${CV[r]}"></span>${CLS[r].id}: s · (1 + Q) = R</th>`).join('')}</tr></thead><tbody>`+
+  NODES.map((n,i)=>`<tr><td class="l" style="white-space:nowrap">${n.id} ${n.nm}<span class="f">${n.t}</span></td>${act.map(r=>net.E[r][i]?`<td>${n.t==='IS'?nf(net.S[r][i],0)+' (IS, bez kolejki)':`${nf(net.S[r][i],1)} · (1 + ${nf(R.Qp[r][i],4)}) = <b>${nf(R.R[r][i],3)}</b>`}<span class="f">K<sub>i${r+1}</sub> = ${nf(R.Kir[r][i],4)}</span></td>`:'<td>–</td>').join('')}</tr>`).join('')+
+  `<tr><td class="l"><b>λ<sub>r</sub>(k)</b> = k<sub>r</sub> / Σ e·R</td>${act.map(r=>`<td>${st.kx[r]} / ${nf(net.E[r].reduce((a,e,i)=>a+e*R.R[r][i],0),2)} ms = <b>${nf(R.X[r]*1000,4)} /s</b><span class="f">Σ<sub>i</sub> K<sub>i${r+1}</sub> = ${nf(R.Kir[r].reduce((a,b)=>a+b,0),4)}</span></td>`).join('')}</tr></tbody>`;
+ const r0=act[0];$('#k-ex').innerHTML=`Q to Σ<sub>s</sub> K<sub>is</sub>(k − 1<sub>r</sub>): średnia liczba zgłoszeń, jaką w węźle zastaje przybywające zgłoszenie klasy r. Przykład: R<sub>2,${r0+1}</sub>(${st.kx.join(', ')}) korzysta z wektora (${st.kx.map((v,r)=>r===r0?v-1:v).join(', ')}).`;
+}
+$('#ksteps').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const r=+b.dataset.r,v=st.kx[r]+ +b.dataset.d;if(v<0||v>st.K[r])return;const k=[...st.kx];k[r]=v;if(k.every(x=>!x))return;st.kx=k;renderExplorer();});
+
+/* ---------- verification ---------- */
+function renderV1(){
+ const S=effS(),net=netOf(S);
+ $('#t-v1').innerHTML=`<thead><tr><th>Klasa</th><th>T<sub>r</sub> z MVA</th><th>Σ e<sub>ir</sub>s<sub>ir</sub></th><th>Wynik</th></tr></thead><tbody>`+CLS.map((c,r)=>{const k=[0,0,0,0];k[r]=1;const res=solve(net,k).final,t=tOf(net,res)[r],d=E[r].reduce((a,e,i)=>a+(i?e*S[r][i]:0),0);return `<tr><td>${c.id}</td><td>${nf(t,3)} ms</td><td>${nf(d,3)} ms</td><td class="${Math.abs(t-d)<1e-9?'ok':''}">${Math.abs(t-d)<1e-9?'zgodne':'różnica'}</td></tr>`;}).join('')+'</tbody>';
+}
+function renderV2(){
+ const net={E:[[1,.6,.4],[1,.4,.6]],T:['FIFO','IS','FIFO'],S:[[1,2,.5],[1,2,.5]]},G=solve(net,[1,2]);
+ const rows=[['λ₁(1,0)',[1,0],'X',0,.4167],['λ₂(0,1)',[0,1],'X',1,.4762],['λ₁(1,1)',[1,1],'X',0,.3443],['λ₂(1,1)',[1,1],'X',1,.3934],['λ₂(0,2)',[0,2],'X',1,.7636],['λ₁(1,2)',[1,2],'X',0,.2794],['λ₂(1,2)',[1,2],'X',1,.6197],['K₁₂(1,2)',[1,2],'K',1,1.28],['K₂₂(1,2)',[1,2],'K2',1,.4957]];
+ $('#t-v2').innerHTML=`<thead><tr><th>Wielkość</th><th>W materiałach</th><th>Program</th><th>Wynik</th></tr></thead><tbody>`+rows.map(([n,k,w,r,v])=>{const R=G.at(k),x=w==='X'?R.X[r]:w==='K'?R.Kir[r][0]:R.Kir[r][1],ok=Math.abs(x-v)<(v===1.28?.005:6e-5);return `<tr><td>${n}</td><td>${nf(v,v===1.28?2:4)}</td><td>${nf(x,4)}</td><td class="${ok?'ok':''}">${ok?'zgodne':'różnica'}</td></tr>`;}).join('')+'</tbody>';
+}
+$('#vsim').addEventListener('click',()=>{
+ $('#vsim-m').textContent='Symuluję…';$('#vsim').disabled=true;
+ setTimeout(()=>{const t0=performance.now(),s=new Sim(st.K,effS());s.run(600000);s.reset();s.run(600000+4*3600000);
+  const D=s.t-s.T0,{rho,T}=cur;
+  const row=(l,a,b,f)=>{const d=b?(a-b)/b*100:0;return `<tr><td class="l">${l}</td><td>${f(b)}</td><td>${f(a)}</td><td>${(d>=0?'+':'')+nf(d,1)} %</td></tr>`;};
+  $('#t-v3').innerHTML=`<thead><tr><th class="l">Wielkość</th><th>MVA</th><th>Symulacja</th><th>Różnica</th></tr></thead><tbody>`+
+   CLS.map((c,r)=>st.K[r]?row(`T<sub>${r+1}</sub> ${c.nm} (n = ${s.nT[r].toLocaleString('pl-PL')})`,s.sumT[r]/s.nT[r],T[r],v=>nf(v,1)+' ms'):'').join('')+
+   [1,2,3,4,5].map(i=>row(`ρ ${NODES[i].id} ${NODES[i].nm}`,s.bt[i]/D,rho[i],pc)).join('')+'</tbody>';
+  $('#vsim-m').textContent=`Gotowe: ${s.done.toLocaleString('pl-PL')} zapytań, ${nf((performance.now()-t0)/1000,1)} s obliczeń.`;$('#vsim').disabled=false;},30);
+});
+
+/* ---------- model tables ---------- */
+$('#t-n').innerHTML=NODES.map(n=>`<tr><td>${n.id}</td><td class="l">${n.full}</td><td>${n.t}</td><td class="l small">${n.why}</td></tr>`).join('');
+function renderParams(){
+ $('#t-c').innerHTML=CLS.map((c,r)=>`<tr><td><span class="cdot" style="background:${CV[r]}"></span>${c.id}</td><td class="l">${c.nm}</td><td class="l">${[...ROUTES[r],0].map(i=>NODES[i].id).join(' → ')}</td><td>${st.K[r]}</td></tr>`).join('');
+ $('#t-e').innerHTML=`<thead><tr><th></th>${NODES.map(n=>`<th>${n.id}</th>`).join('')}</tr></thead><tbody>`+CLS.map((c,r)=>`<tr><td>${c.id}</td>${E[r].map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')+'</tbody>';
+ if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#t-s'))return;
+ $('#t-s').innerHTML=`<thead><tr><th></th>${NODES.map(n=>`<th>${n.id} <span class="mut">${n.t}</span></th>`).join('')}</tr></thead><tbody>`+CLS.map((c,r)=>`<tr><td>${c.id}</td>${NODES.map((n,i)=>E[r][i]?`<td><input type="number" min="0.1" step="any" id="s-${r}-${i}" data-r="${r}" data-i="${i}" value="${st.S[r][i]}" aria-label="s ${c.id} ${n.id}"></td>`:'<td class="mut">–</td>').join('')}</tr>`).join('')+'</tbody>';
+}
+$('#t-s').addEventListener('change',e=>{const t=e.target;if(!t.dataset.r)return;const v=+t.value,r=+t.dataset.r,i=+t.dataset.i;if(!(v>0)){t.value=st.S[r][i];return;}
+ if(TY[i]==='FIFO')CLS.forEach((_,q)=>{if(E[q][i]){st.S[q][i]=v;const el=$(`#s-${q}-${i}`);if(el)el.value=v;}});else st.S[r][i]=v;t.blur();markPre();update();});
+$('#sres').addEventListener('click',()=>{st.S=S0.map(r=>[...r]);markPre();update();});
+
+/* ---------- start ---------- */
+renderSteps();syncF();syncT();markPre();renderV2();
+if(!playing)$('#play').textContent='Start';
+update();sizeCv();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

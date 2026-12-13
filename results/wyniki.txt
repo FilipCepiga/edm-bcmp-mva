@@ -1,0 +1,22 @@
+Populacja K = (10, 6, 8, 4)
+
+Węzeł                 typ    ρ_i      K_i
+W1 Lekarze           IS    27.5383  27.5383
+W2 Aplikacja         PS     0.1391   0.1603
+W3 Autoryzacja       FIFO   0.0429   0.0447
+W4 Pacjenci          FIFO   0.0891   0.0972
+W5 Laboratorium      FIFO   0.0461   0.0480
+W6 PACS              PS     0.1032   0.1116
+Wąskie gardło: W2 Aplikacja (ρ = 0.1391)
+
+Klasa                     λ_r [1/s]   T_r [ms]   Σ_i K_ir
+K1 Wyszukanie pacjenta       1.9739     66.231   10.000000
+K2 Historia leczenia         0.7376    135.006   6.000000
+K3 Wyniki lab.               1.3167     75.761   8.000000
+K4 Obrazy DICOM              0.2579    510.628   4.000000
+
+R_ir [ms] (czas przebywania na jedną wizytę)
+K1    5000.000     23.100     10.426     32.705      0.000      0.000
+K2    8000.000     45.894     10.434     32.784      0.000      0.000
+K3    6000.000     28.870     10.429      0.000     36.462      0.000
+K4   15000.000     34.731     10.440     32.847      0.000    432.611
